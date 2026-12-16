@@ -237,4 +237,119 @@
         badge.id = "label-" + peerId;
         badge.className = "absolute bottom-2 left-2 bg-black/70 px-2.5 py-1 rounded text-xs";
 
-        tile
+        tile.appendChild(vid);
+        tile.appendChild(badge);
+        document.getElementById("videoGrid").appendChild(tile);
+      }
+
+      document.getElementById("vid-" + peerId).srcObject = stream;
+      document.getElementById("label-" + peerId).textContent = labelName;
+      updateCount();
+    }
+
+    function removeVideo(peerId) {
+      const tile = document.getElementById("tile-" + peerId);
+      if (tile) tile.remove();
+      updateCount();
+    }
+
+    function toggleMic() {
+      const track = localStream?.getAudioTracks()[0];
+      if (!track) return;
+      track.enabled = !track.enabled;
+      document.getElementById("micBtn").textContent = track.enabled ? "Mic: On" : "Mic: Muted";
+    }
+
+    function toggleCam() {
+      const track = localStream?.getVideoTracks()[0];
+      if (!track) return;
+      track.enabled = !track.enabled;
+      document.getElementById("camBtn").textContent = track.enabled ? "Camera: On" : "Camera: Off";
+    }
+
+    async function toggleShare() {
+      if (!isSharing) {
+        try {
+          const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+          const screenTrack = screenStream.getVideoTracks()[0];
+          Object.values(calls).forEach((call) => {
+            const sender = call.peerConnection?.getSenders().find((s) => s.track?.kind === "video");
+            if (sender) sender.replaceTrack(screenTrack);
+          });
+          document.getElementById("localVideo").srcObject = screenStream;
+          document.getElementById("shareBtn").textContent = "Stop Share";
+          isSharing = true;
+          screenTrack.onended = () => stopShare();
+        } catch (e) {
+          console.log("Screen share cancelled");
+        }
+      } else {
+        stopShare();
+      }
+    }
+
+    function stopShare() {
+      const camTrack = localStream?.getVideoTracks()[0];
+      if (!camTrack) return;
+      Object.values(calls).forEach((call) => {
+        const sender = call.peerConnection?.getSenders().find((s) => s.track?.kind === "video");
+        if (sender) sender.replaceTrack(camTrack);
+      });
+      document.getElementById("localVideo").srcObject = localStream;
+      document.getElementById("shareBtn").textContent = "Share Screen";
+      isSharing = false;
+    }
+
+    function toggleHand() {
+      handRaised = !handRaised;
+      document.getElementById("handBtn").textContent = handRaised ? "Lower Hand" : "Raise Hand";
+      setHandBadge("local", handRaised);
+      if (channel) {
+        channel.send({
+          type: "broadcast",
+          event: "hand",
+          payload: { peerId: myPeerId, raised: handRaised }
+        });
+      }
+    }
+
+    function setHandBadge(who, raised) {
+      const el = who === "local"
+        ? document.getElementById("localLabel")
+        : document.getElementById("label-" + who);
+      if (!el) return;
+      el.textContent = el.textContent.replace(" ✋", "") + (raised ? " ✋" : "");
+    }
+
+    function sendChat(e) {
+      e.preventDefault();
+      const input = document.getElementById("chatInput");
+      const text = input.value.trim();
+      if (!text) return;
+
+      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      appendChat(myName, text, time);
+      if (channel) {
+        channel.send({
+          type: "broadcast",
+          event: "chat",
+          payload: { sender: myName, text, time }
+        });
+      }
+      input.value = "";
+    }
+
+    function appendChat(sender, text, time) {
+      const box = document.getElementById("chatBox");
+      const item = document.createElement("div");
+      item.className = "bg-slate-800 rounded-lg p-2";
+      item.innerHTML = `<div class="flex justify-between text-[11px] text-slate-400">
+        <span class="text-emerald-400 font-semibold">${sender}</span>
+        <span>${time}</span>
+      </div><p class="mt-1 text-slate-200">${text}</p>`;
+      box.appendChild(item);
+      box.scrollTop = box.scrollHeight;
+    }
+  </script>
+</body>
+</html>
