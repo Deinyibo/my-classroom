@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Classroom (Up to 6 People)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-slate-950 text-white min-h-screen flex flex-col">
+
+  <!-- LOBBY SCREEN -->
+  <div id="lobby" class="flex-1 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-xl">
+      <h1 class="text-2xl font-bold">Live Classroom</h1>
+      <p class="text-sm text-slate-400">Free classroom for up to 6 people.</p>
+
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Your Name</label>
+        <input id="nameInput" type="text" placeholder="e.g. Teacher Joy"
+          class="w-full rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+      </div>
+
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Room Code</label>
+        <div class="flex gap-2">
+          <input id="roomInput" type="text" placeholder="e.g. class-1"
+            class="flex-1 rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+          <button type="button" onclick="randomRoom()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2 text-xs">
+            Random
+          </button>
+        </div>
+      </div>
+
+      <button type="button" onclick="joinClassroom()"
+        class="w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 py-2.5 font-semibold">
+        Join Classroom
+      </button>
+    </div>
+  </div>
+
+  <!-- CLASSROOM SCREEN -->
+  <div id="classroom" class="hidden flex-1 flex-col md:flex-row h-screen">
+    <!-- Left / Main Video Area -->
+    <div class="flex-1 flex flex-col">
+      <header class="flex items-center justify-between border-b border-slate-800 px-5 py-3">
+        <div>
+          <h2 id="roomTitle" class="font-semibold">Room</h2>
+          <p id="statusText" class="text-xs text-slate-400">Connecting...</p>
+        </div>
+        <span id="countBadge" class="rounded-full bg-slate-800 px-3 py-1 text-xs">1 / 6</span>
+      </header>
+
+      <div id="videoGrid" class="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-4 overflow-y-auto">
+        <!-- Local Video Tile -->
+        <div class="relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden min-h-[200px]">
+          <video id="localVideo" autoplay muted playsinline class="w-full h-full object-cover"></video>
+          <div id="localLabel" class="absolute bottom-2 left-2 bg-black/70 px-2.5 py-1 rounded text-xs">
+            You
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Controls -->
+      <footer class="flex flex-wrap items-center justify-center gap-3 border-t border-slate-800 bg-slate-900 p-3">
+        <button id="micBtn" type="button" onclick="toggleMic()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-4 py-2 text-sm">
+          Mic: On
+        </button>
+        <button id="camBtn" type="button" onclick="toggleCam()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-4 py-2 text-sm">
+          Camera: On
+        </button>
+        <button id="shareBtn" type="button" onclick="toggleShare()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-4 py-2 text-sm">
+          Share Screen
+        </button>
+        <button id="handBtn" type="button" onclick="toggleHand()"
+          class="rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-medium px-4 py-2 text-sm">
+          Raise Hand
+        </button>
+        <button type="button" onclick="location.reload()"
+          class="rounded-lg bg-rose-600 hover:bg-rose-500 px-4 py-2 text-sm font-medium">
+          Leave
+        </button>
+      </footer>
+    </div>
+
+    <!-- Right Sidebar: Chat -->
+    <aside class="w-full md:w-80 border-t md:border-t-0 md:border-l border-slate-800 bg-slate-900 flex flex-col h-72 md:h-auto">
+      <div class="border-b border-slate-800 px-4 py-3 font-semibold text-sm">Class Chat</div>
+      <div id="chatBox" class="flex-1 overflow-y-auto p-3 space-y-2 text-sm"></div>
+      <form onsubmit="sendChat(event)" class="flex gap-2 border-t border-slate-800 p-3">
+        <input id="chatInput" type="text" placeholder="Type a message..."
+          class="flex-1 rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-emerald-500" />
+        <button type="submit" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-sm font-medium">
+          Send
+        </button>
+      </form>
+    </aside>
+  </div>
+
+  <script>
+    // =========================================================================
+    // PASTE YOUR SUPABASE KEYS BETWEEN THE QUOTES BELOW (STEP 2)
+    // =========================================================================
+    const SUPABASE_URL = "PASTE_YOUR_SUPABASE_PROJECT_URL_HERE";
+    const SUPABASE_ANON_KEY = "PASTE_YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY_HERE";
+    // =========================================================================
+
+    let sbClient = null;
+    let channel = null;
+    let peer = null;
+    let myPeerId = "";
+    let myName = "";
+    let localStream = null;
+    let isSharing = false;
+    let handRaised = false;
+    const calls = {};
+    const peerNames = {};
+
+    function randomRoom() {
+      document.getElementById("roomInput").value = "room-" + Math.random().toString(36).substring(2, 7);
+    }
+
+    async function joinClassroom() {
+      const nameVal = document.getElementById("nameInput").value.trim();
+      const roomVal = document.getElementById("roomInput").value.trim();
+
+      if (!nameVal || !roomVal) {
+        alert("Please enter both your name and a room code.");
+        return;
+      }
+
+      if (SUPABASE_URL.includes("PASTE_YOUR") || SUPABASE_ANON_KEY.includes("PASTE_YOUR")) {
+        alert("Please paste your Supabase URL and Key into classroom.html first (see Step 2).");
+        return;
+      }
+
+      myName = nameVal;
+      document.getElementById("lobby").classList.add("hidden");
+      document.getElementById("classroom").classList.remove("hidden");
+      document.getElementById("classroom").classList.add("flex");
+      document.getElementById("roomTitle").textContent = "Room: " + roomVal;
+      document.getElementById("localLabel").textContent = myName + " (You)";
+
+      // 1. Turn on camera and microphone
+      localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      document.getElementById("localVideo").srcObject = localStream;
+
+      // 2. Connect Supabase
+      sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+      // 3. Start PeerJS for video/audio
+      peer = new Peer({
+        config: {
+          iceServers: [
+            { urls: "stun:stun.l.google.com:19302" },
+            { urls: "stun:stun1.l.google.com:19302" }
+          ]
+        }
+      });
+
+      peer.on("call", (call) => {
+        call.answer(localStream);
+        calls[call.peer] = call;
+        const callerName = call.metadata?.name || peerNames[call.peer] || "Participant";
+        peerNames[call.peer] = callerName;
+
+        call.on("stream", (remoteStream) => {
+          addOrUpdateVideo(call.peer, remoteStream, callerName);
+        });
+        call.on("close", () => removeVideo(call.peer));
+      });
+
+      peer.on("open", (id) => {
+        myPeerId = id;
+        document.getElementById("statusText").textContent = "Connected";
+
+        channel = sbClient.channel("live-class-" + roomVal, {
+          config: { presence: { key: id } }
+        });
+
+        channel.on("presence", { event: "join" }, ({ key, newPresences }) => {
+          if (key === id) return;
+          const person = newPresences[0];
+          const personName = person?.name || "Participant";
+          peerNames[key] = personName;
+
+          const call = peer.call(key, localStream, { metadata: { name: myName } });
+          calls[key] = call;
+          call.on("stream", (remoteStream) => {
+            addOrUpdateVideo(key, remoteStream, personName);
+          });
+          updateCount();
+        });
+
+        channel.on("presence", { event: "leave" }, ({ key }) => {
+          if (calls[key]) {
+            calls[key].close();
+            delete calls[key];
+          }
+          removeVideo(key);
+          updateCount();
+        });
+
+        channel.on("broadcast", { event: "chat" }, ({ payload }) => {
+          appendChat(payload.sender, payload.text, payload.time);
+        });
+
+        channel.on("broadcast", { event: "hand" }, ({ payload }) => {
+          setHandBadge(payload.peerId, payload.raised);
+        });
+
+        channel.subscribe(async (status) => {
+          if (status === "SUBSCRIBED") {
+            await channel.track({ peerId: id, name: myName });
+            updateCount();
+          }
+        });
+      });
+    }
+
+    function updateCount() {
+      const total = document.querySelectorAll("[data-peer-tile]").length + 1;
+      document.getElementById("countBadge").textContent = total + " / 6";
+    }
+
+    function addOrUpdateVideo(peerId, stream, labelName) {
+      let tile = document.getElementById("tile-" + peerId);
+      if (!tile) {
+        tile = document.createElement("div");
+        tile.id = "tile-" + peerId;
+        tile.setAttribute("data-peer-tile", peerId);
+        tile.className = "relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden min-h-[200px]";
+
+        const vid = document.createElement("video");
+        vid.id = "vid-" + peerId;
+        vid.autoplay = true;
+        vid.playsInline = true;
+        vid.className = "w-full h-full object-cover";
+
+        const badge = document.createElement("div");
+        badge.id = "label-" + peerId;
+        badge.className = "absolute bottom-2 left-2 bg-black/70 px-2.5 py-1 rounded text-xs";
+
+        tile.appendChild(vid);
+        tile.appendChild(badge);
+        document.getElementById("videoGrid").appendChild(tile);
+      }
+
+      document.getElementById("vid-" + peerId).srcObject = stream;
+      document.getElementById("label-" + peerId).textContent = labelName;
+      updateCount();
+    }
+
+    function removeVideo(peerId) {
+      const tile = document.getElementById("tile-" + peerId);
+      if (tile) tile.remove();
+      updateCount();
+    }
+
+    function toggleMic() {
+      const track = localStream?.getAudioTracks()[0];
+      if (!track) return;
+      track.enabled = !track.enabled;
+      document.getElementById("micBtn").textContent = track.enabled ? "Mic: On" : "Mic: Muted";
+    }
+
+    function toggleCam() {
+      const track = localStream?.getVideoTracks()[0];
+      if (!track) return;
+      track.enabled = !track.enabled;
+      document.getElementById("camBtn").textContent = track.enabled ? "Camera: On" : "Camera: Off";
+    }
+
+    async function toggleShare() {
+      if (!isSharing) {
+        try {
+          const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+          const screenTrack = screenStream.getVideoTracks()[0];
+          Object.values(calls).forEach((call) => {
+            const sender = call.peerConnection?.getSenders().find((s) => s.track?.kind === "video");
+            if (sender) sender.replaceTrack(screenTrack);
+          });
+          document.getElementById("localVideo").srcObject = screenStream;
+          document.getElementById("shareBtn").textContent = "Stop Share";
+          isSharing = true;
+          screenTrack.onended = () => stopShare();
+        } catch (e) {
+          console.log("Screen share cancelled");
+        }
+      } else {
+        stopShare();
+      }
+    }
+
+    function stopShare() {
+      const camTrack = localStream?.getVideoTracks()[0];
+      if (!camTrack) return;
+      Object.values(calls).forEach((call) => {
+        const sender = call.peerConnection?.getSenders().find((s) => s.track?.kind === "video");
+        if (sender) sender.replaceTrack(camTrack);
+      });
+      document.getElementById("localVideo").srcObject = localStream;
+      document.getElementById("shareBtn").textContent = "Share Screen";
+      isSharing = false;
+    }
+
+    function toggleHand() {
+      handRaised = !handRaised;
+      document.getElementById("handBtn").textContent = handRaised ? "Lower Hand" : "Raise Hand";
+      setHandBadge("local", handRaised);
+      if (channel) {
+        channel.send({
+          type: "broadcast",
+          event: "hand",
+          payload: { peerId: myPeerId, raised: handRaised }
+        });
+      }
+    }
+
+    function setHandBadge(who, raised) {
+      const el = who === "local"
+        ? document.getElementById("localLabel")
+        : document.getElementById("label-" + who);
+      if (!el) return;
+      el.textContent = el.textContent.replace(" ✋", "") + (raised ? " ✋" : "");
+    }
+
+    function sendChat(e) {
+      e.preventDefault();
+      const input = document.getElementById("chatInput");
+      const text = input.value.trim();
+      if (!text) return;
+
+      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      appendChat(myName, text, time);
+      if (channel) {
+        channel.send({
+          type: "broadcast",
+          event: "chat",
+          payload: { sender: myName, text, time }
+        });
+      }
+      input.value = "";
+    }
+
+    function appendChat(sender, text, time) {
+      const box = document.getElementById("chatBox");
+      const item = document.createElement("div");
+      item.className = "bg-slate-800 rounded-lg p-2";
+      item.innerHTML = `<div class="flex justify-between text-[11px] text-slate-400">
+        <span class="text-emerald-400 font-semibold">${sender}</span>
+        <span>${time}</span>
+      </div><p class="mt-1 text-slate-200">${text}</p>`;
+      box.appendChild(item);
+      box.scrollTop = box.scrollHeight;
+    }
+  </script>
+</body>
+</html>
