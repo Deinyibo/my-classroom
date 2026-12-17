@@ -14,7 +14,7 @@
   <div id="lobby" class="flex-1 flex items-center justify-center p-4">
     <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-xl">
       <h1 class="text-2xl font-bold">Live Classroom</h1>
-      <p class="text-sm text-slate-400">Free classroom for up to 6 people.</p>
+      <p class="text-sm text-slate-400">Free classroom for up to 6 people with live whiteboard.</p>
 
       <div>
         <label class="block text-xs text-slate-400 mb-1">Your Name</label>
@@ -43,16 +43,23 @@
 
   <!-- CLASSROOM SCREEN -->
   <div id="classroom" class="hidden flex-1 flex-col md:flex-row h-screen">
-    <!-- Left / Main Video Area -->
-    <div class="flex-1 flex flex-col">
-      <header class="flex items-center justify-between border-b border-slate-800 px-5 py-3">
+    <!-- Left / Main Stage Area -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-5 py-3">
         <div>
           <h2 id="roomTitle" class="font-semibold">Room</h2>
           <p id="statusText" class="text-xs text-slate-400">Connecting...</p>
         </div>
-        <span id="countBadge" class="rounded-full bg-slate-800 px-3 py-1 text-xs">1 / 6</span>
+        <div class="flex items-center gap-2">
+          <button id="soundFixBtn" type="button" onclick="enableAllAudio()"
+            class="rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold px-3 py-1 text-xs">
+            Unmute All Voices
+          </button>
+          <span id="countBadge" class="rounded-full bg-slate-800 px-3 py-1 text-xs">1 / 6</span>
+        </div>
       </header>
 
+      <!-- VIEW 1: VIDEO GRID -->
       <div id="videoGrid" class="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-4 overflow-y-auto">
         <!-- Local Video Tile -->
         <div class="relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden min-h-[200px]">
@@ -63,8 +70,48 @@
         </div>
       </div>
 
+      <!-- VIEW 2: SHARED WHITEBOARD -->
+      <div id="whiteboardArea" class="hidden flex-1 flex-col bg-slate-900 p-3 gap-2 min-h-0">
+        <!-- Whiteboard Toolbar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-800 rounded-xl px-3 py-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="penBtn" type="button" onclick="setTool('pen')"
+              class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold">
+              Pen
+            </button>
+            <button id="eraserBtn" type="button" onclick="setTool('eraser')"
+              class="rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs">
+              Eraser
+            </button>
+            <label class="flex items-center gap-1.5 text-xs text-slate-300 ml-1">
+              Color:
+              <input id="colorPicker" type="color" value="#34d399"
+                class="h-6 w-8 cursor-pointer rounded border-0 bg-transparent" />
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-slate-300 ml-1">
+              Size:
+              <input id="sizePicker" type="range" min="2" max="24" value="4" class="w-20" />
+            </label>
+          </div>
+
+          <button type="button" onclick="clearBoard(true)"
+            class="rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1.5 text-xs font-semibold">
+            Clear Board
+          </button>
+        </div>
+
+        <!-- Drawing Canvas -->
+        <div class="relative flex-1 bg-white rounded-xl overflow-hidden border border-slate-700 min-h-0">
+          <canvas id="boardCanvas" class="w-full h-full block touch-none cursor-crosshair"></canvas>
+        </div>
+      </div>
+
       <!-- Bottom Controls -->
-      <footer class="flex flex-wrap items-center justify-center gap-3 border-t border-slate-800 bg-slate-900 p-3">
+      <footer class="flex flex-wrap items-center justify-center gap-2.5 border-t border-slate-800 bg-slate-900 p-3">
+        <button id="boardToggleBtn" type="button" onclick="toggleBoardView()"
+          class="rounded-lg bg-indigo-600 hover:bg-indigo-500 font-medium px-4 py-2 text-sm">
+          Open Whiteboard
+        </button>
         <button id="micBtn" type="button" onclick="toggleMic()"
           class="rounded-lg bg-slate-800 hover:bg-slate-700 px-4 py-2 text-sm">
           Mic: On
@@ -89,7 +136,7 @@
     </div>
 
     <!-- Right Sidebar: Chat -->
-    <aside class="w-full md:w-80 border-t md:border-t-0 md:border-l border-slate-800 bg-slate-900 flex flex-col h-72 md:h-auto">
+    <aside class="w-full md:w-80 border-t md:border-t-0 md:border-l border-slate-800 bg-slate-900 flex flex-col h-72 md:h-auto shrink-0">
       <div class="border-b border-slate-800 px-4 py-3 font-semibold text-sm">Class Chat</div>
       <div id="chatBox" class="flex-1 overflow-y-auto p-3 space-y-2 text-sm"></div>
       <form onsubmit="sendChat(event)" class="flex gap-2 border-t border-slate-800 p-3">
@@ -114,8 +161,17 @@
     let localStream = null;
     let isSharing = false;
     let handRaised = false;
+    let boardVisible = false;
     const calls = {};
     const peerNames = {};
+
+    // Whiteboard state
+    let canvas = null;
+    let ctx = null;
+    let drawing = false;
+    let tool = "pen";
+    let lastNormX = null;
+    let lastNormY = null;
 
     function randomRoom() {
       document.getElementById("roomInput").value = "room-" + Math.random().toString(36).substring(2, 7);
@@ -137,8 +193,19 @@
       document.getElementById("roomTitle").textContent = "Room: " + roomVal;
       document.getElementById("localLabel").textContent = myName + " (You)";
 
+      initWhiteboard();
+
       // 1. Turn on camera and microphone
-      localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      localStream = await navigator.mediaDevices.getUserMedia({
+        video: true,
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+
+      const hasMic = localStream.getAudioTracks().length > 0;
       document.getElementById("localVideo").srcObject = localStream;
 
       // 2. Connect Supabase
@@ -168,7 +235,9 @@
 
       peer.on("open", (id) => {
         myPeerId = id;
-        document.getElementById("statusText").textContent = "Connected";
+        document.getElementById("statusText").textContent = hasMic
+          ? "Connected (Mic Ready)"
+          : "Connected (No Mic Detected)";
 
         channel = sbClient.channel("live-class-" + roomVal, {
           config: { presence: { key: id } }
@@ -205,6 +274,14 @@
           setHandBadge(payload.peerId, payload.raised);
         });
 
+        channel.on("broadcast", { event: "draw" }, ({ payload }) => {
+          drawSegmentFromNorm(payload);
+        });
+
+        channel.on("broadcast", { event: "clearBoard" }, () => {
+          clearBoard(false);
+        });
+
         channel.subscribe(async (status) => {
           if (status === "SUBSCRIBED") {
             await channel.track({ peerId: id, name: myName });
@@ -214,6 +291,140 @@
       });
     }
 
+    // ==================== WHITEBOARD FUNCTIONS ====================
+    function initWhiteboard() {
+      canvas = document.getElementById("boardCanvas");
+      ctx = canvas.getContext("2d");
+      resizeCanvas();
+      window.addEventListener("resize", resizeCanvas);
+
+      canvas.addEventListener("pointerdown", startDraw);
+      canvas.addEventListener("pointermove", moveDraw);
+      window.addEventListener("pointerup", endDraw);
+    }
+
+    function resizeCanvas() {
+      if (!canvas || !ctx) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+
+      // Save current drawing before resizing
+      const tempCanvas = document.createElement("canvas");
+      tempCanvas.width = canvas.width;
+      tempCanvas.height = canvas.height;
+      tempCanvas.getContext("2d").drawImage(canvas, 0, 0);
+
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(tempCanvas, 0, 0, canvas.width, canvas.height);
+    }
+
+    function toggleBoardView() {
+      boardVisible = !boardVisible;
+      const grid = document.getElementById("videoGrid");
+      const board = document.getElementById("whiteboardArea");
+      const btn = document.getElementById("boardToggleBtn");
+
+      if (boardVisible) {
+        grid.classList.add("hidden");
+        board.classList.remove("hidden");
+        board.classList.add("flex");
+        btn.textContent = "Back to Videos";
+        setTimeout(resizeCanvas, 50);
+      } else {
+        board.classList.add("hidden");
+        board.classList.remove("flex");
+        grid.classList.remove("hidden");
+        btn.textContent = "Open Whiteboard";
+      }
+    }
+
+    function setTool(nextTool) {
+      tool = nextTool;
+      document.getElementById("penBtn").className =
+        tool === "pen"
+          ? "rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold"
+          : "rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs";
+      document.getElementById("eraserBtn").className =
+        tool === "eraser"
+          ? "rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold"
+          : "rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs";
+    }
+
+    function getNormCoords(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (e.clientX - rect.left) / rect.width,
+        y: (e.clientY - rect.top) / rect.height
+      };
+    }
+
+    function startDraw(e) {
+      drawing = true;
+      const pt = getNormCoords(e);
+      lastNormX = pt.x;
+      lastNormY = pt.y;
+      moveDraw(e);
+    }
+
+    function moveDraw(e) {
+      if (!drawing) return;
+      const pt = getNormCoords(e);
+      const strokeData = {
+        x0: lastNormX,
+        y0: lastNormY,
+        x1: pt.x,
+        y1: pt.y,
+        color: tool === "eraser" ? "#ffffff" : document.getElementById("colorPicker").value,
+        size: Number(document.getElementById("sizePicker").value) * (tool === "eraser" ? 3 : 1)
+      };
+
+      drawSegmentFromNorm(strokeData);
+      if (channel) {
+        channel.send({
+          type: "broadcast",
+          event: "draw",
+          payload: strokeData
+        });
+      }
+
+      lastNormX = pt.x;
+      lastNormY = pt.y;
+    }
+
+    function endDraw() {
+      drawing = false;
+      lastNormX = null;
+      lastNormY = null;
+    }
+
+    function drawSegmentFromNorm(d) {
+      if (!ctx || !canvas) return;
+      ctx.save();
+      ctx.strokeStyle = d.color;
+      ctx.lineWidth = d.size;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(d.x0 * canvas.width, d.y0 * canvas.height);
+      ctx.lineTo(d.x1 * canvas.width, d.y1 * canvas.height);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function clearBoard(broadcastIt) {
+      if (!ctx || !canvas) return;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (broadcastIt && channel) {
+        channel.send({ type: "broadcast", event: "clearBoard", payload: {} });
+      }
+    }
+
+    // ==================== VIDEO & AUDIO FUNCTIONS ====================
     function updateCount() {
       const total = document.querySelectorAll("[data-peer-tile]").length + 1;
       document.getElementById("countBadge").textContent = total + " / 6";
@@ -231,6 +442,8 @@
         vid.id = "vid-" + peerId;
         vid.autoplay = true;
         vid.playsInline = true;
+        vid.muted = false;
+        vid.volume = 1.0;
         vid.className = "w-full h-full object-cover";
 
         const badge = document.createElement("div");
@@ -242,9 +455,33 @@
         document.getElementById("videoGrid").appendChild(tile);
       }
 
-      document.getElementById("vid-" + peerId).srcObject = stream;
-      document.getElementById("label-" + peerId).textContent = labelName;
+      const vidEl = document.getElementById("vid-" + peerId);
+      vidEl.srcObject = stream;
+      vidEl.muted = false;
+      vidEl.volume = 1.0;
+
+      const audioTracks = stream.getAudioTracks();
+      audioTracks.forEach((t) => { t.enabled = true; });
+
+      vidEl.play().catch((err) => {
+        console.warn("Audio autoplay blocked until user click:", err);
+      });
+
+      const audioStatus = audioTracks.length > 0 ? " 🔊" : " (no mic)";
+      document.getElementById("label-" + peerId).textContent = labelName + audioStatus;
       updateCount();
+    }
+
+    function enableAllAudio() {
+      document.querySelectorAll("[data-peer-tile] video").forEach((vidEl) => {
+        vidEl.muted = false;
+        vidEl.volume = 1.0;
+        if (vidEl.srcObject) {
+          vidEl.srcObject.getAudioTracks().forEach((t) => { t.enabled = true; });
+        }
+        vidEl.play().catch(() => {});
+      });
+      document.getElementById("soundFixBtn").textContent = "Voices Enabled ✓";
     }
 
     function removeVideo(peerId) {
