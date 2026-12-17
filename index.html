@@ -2,20 +2,52 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Live Room (Host & Guests)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#020617" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="My Classroom" />
+  <title>My Classroom — Live Room</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    (function setupStandaloneManifest() {
+      const manifest = {
+        name: "My Classroom",
+        short_name: "My Classroom",
+        start_url: "./",
+        display: "standalone",
+        background_color: "#020617",
+        theme_color: "#020617",
+        description: "Standalone live classroom room for Host and Guests."
+      };
+      const blob = new Blob([JSON.stringify(manifest)], { type: "application/json" });
+      const link = document.createElement("link");
+      link.rel = "manifest";
+      link.href = URL.createObjectURL(blob);
+      document.head.appendChild(link);
+    })();
+  </script>
+  <style>
+    .speaking-ring {
+      box-shadow: 0 0 0 2px #34d399, 0 0 18px rgba(52, 211, 153, 0.35);
+    }
+  </style>
 </head>
-<body class="bg-slate-950 text-white min-h-screen flex flex-col">
+<body class="bg-slate-950 text-white min-h-screen flex flex-col select-none sm:select-auto">
 
   <!-- LOBBY SCREEN -->
   <div id="lobby" class="flex-1 flex items-center justify-center p-4">
-    <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-xl">
-      <div>
-        <h1 class="text-2xl font-bold">Live Room</h1>
-        <p class="text-sm text-slate-400">Create a room as Host or join as a Guest (up to 6 people).</p>
+    <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <div>
+          <h1 class="text-2xl font-bold tracking-tight">My Classroom</h1>
+          <p class="text-xs text-slate-400 mt-0.5">Standalone live room for Host & Guests (up to 6).</p>
+        </div>
+        <span class="rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] font-semibold">
+          LIVE
+        </span>
       </div>
 
       <!-- Mode Switcher -->
@@ -39,7 +71,7 @@
       <div>
         <label class="block text-xs text-slate-400 mb-1">Room Code</label>
         <div class="flex gap-2">
-          <input id="roomInput" type="text" placeholder="e.g. room-abc12"
+          <input id="roomInput" type="text" placeholder="e.g. class-abc12"
             class="flex-1 rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
           <button id="randomBtn" type="button" onclick="randomRoom()"
             class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2 text-xs">
@@ -55,30 +87,37 @@
       </div>
 
       <button id="enterBtn" type="button" onclick="joinRoom()"
-        class="w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 py-2.5 font-semibold">
+        class="w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 py-2.5 font-semibold text-sm">
         Create & Enter as Host
       </button>
     </div>
   </div>
 
   <!-- ROOM SCREEN -->
-  <div id="classroom" class="hidden flex-1 flex-col md:flex-row h-screen">
+  <div id="classroom" class="hidden flex-1 flex-col md:flex-row h-screen overflow-hidden">
     <!-- Left / Main Stage Area -->
-    <div class="flex-1 flex flex-col min-w-0">
-      <header class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-5 py-3">
-        <div>
-          <div class="flex items-center gap-2">
-            <h2 id="roomTitle" class="font-semibold">Room</h2>
+    <div class="flex-1 flex flex-col min-w-0 min-h-0">
+      <header class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 sm:px-5 py-3 bg-slate-950/90">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">My Classroom</span>
+            <h2 id="roomTitle" class="font-semibold text-sm sm:text-base truncate">Room</h2>
             <span id="roleBadge" class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
               HOST
             </span>
+            <span id="timerBadge" class="hidden rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-500/40 px-2.5 py-0.5 text-[11px] font-mono font-semibold">
+              00:00
+            </span>
           </div>
           <p id="statusText" class="text-xs text-slate-400">Connecting...</p>
-          <p id="peerDebugText" class="text-[11px] text-amber-300/90"></p>
+          <p id="peerDebugText" class="text-[11px] text-amber-300/90 truncate"></p>
         </div>
 
-        <div class="flex items-center gap-2">
-          <!-- Single Unmute Control -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="copyInviteBtn" type="button" onclick="copyInviteLink()"
+            class="rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 text-xs font-medium">
+            Copy Invite Link
+          </button>
           <button id="unmuteAudioBtn" type="button" onclick="unmuteIncomingAudio()"
             class="rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold px-3.5 py-1 text-xs">
             Unmute Audio
@@ -88,31 +127,104 @@
       </header>
 
       <!-- HOST-ONLY DASHBOARD BAR (Hidden from Guests) -->
-      <div id="hostDashboard" class="hidden flex-wrap items-center justify-between gap-2 bg-emerald-950/40 border-b border-emerald-800/50 px-5 py-2">
-        <span class="text-xs font-semibold text-emerald-300">Host Controls</span>
+      <div id="hostDashboard" class="hidden flex-wrap items-center justify-between gap-2 bg-emerald-950/40 border-b border-emerald-800/50 px-4 sm:px-5 py-2">
+        <span class="text-xs font-semibold text-emerald-300">Teacher Dashboard</span>
         <div class="flex flex-wrap items-center gap-2">
           <button id="muteAllBtn" type="button" onclick="hostMuteAll()"
-            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 text-xs font-medium">
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
             Mute All Guests
           </button>
           <button id="lockRoomBtn" type="button" onclick="toggleLockRoom()"
-            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 text-xs font-medium">
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
             Room: Open
+          </button>
+          <button id="guestSharePermBtn" type="button" onclick="toggleGuestSharePermission()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Guest Share: Allowed
+          </button>
+          <button id="guestBoardPermBtn" type="button" onclick="toggleGuestBoardPermission()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Guest Board: Allowed
+          </button>
+          <button type="button" onclick="togglePollCreator()"
+            class="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1 text-xs font-semibold">
+            Quick Poll
+          </button>
+          <div class="flex items-center gap-1 bg-slate-800 border border-slate-700 rounded-lg px-2 py-0.5">
+            <span class="text-[11px] text-slate-400">Timer:</span>
+            <button type="button" onclick="startClassTimer(180)" class="text-[11px] hover:text-emerald-300 px-1">3m</button>
+            <button type="button" onclick="startClassTimer(300)" class="text-[11px] hover:text-emerald-300 px-1">5m</button>
+            <button type="button" onclick="stopClassTimer()" class="text-[11px] text-rose-300 hover:text-rose-200 px-1">Stop</button>
+          </div>
+          <button type="button" onclick="lowerAllHands()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Lower Hands
           </button>
         </div>
       </div>
 
-      <!-- Guest Notice Banner (shown when Host mutes all) -->
+      <!-- HOST QUICK POLL BUILDER -->
+      <div id="pollCreatorBox" class="hidden bg-indigo-950/40 border-b border-indigo-800/50 px-4 sm:px-5 py-2.5 space-y-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="pollQuestionInput" type="text" placeholder="Ask a quick check question (e.g. Ready to continue?)"
+            class="flex-1 min-w-[200px] rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs outline-none focus:ring-1 focus:ring-indigo-400" />
+          <input id="pollOptionsInput" type="text" value="Yes, No, Need Help" placeholder="Options separated by commas"
+            class="flex-1 min-w-[180px] rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs outline-none focus:ring-1 focus:ring-indigo-400" />
+          <button type="button" onclick="launchPoll()"
+            class="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-xs font-semibold">
+            Launch Poll
+          </button>
+          <button type="button" onclick="closePoll()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 text-xs">
+            End Poll
+          </button>
+        </div>
+      </div>
+
+      <!-- ACTIVE CLASS POLL CARD (Visible to Host & Guests) -->
+      <div id="activePollCard" class="hidden bg-slate-900 border-b border-indigo-500/40 px-4 sm:px-5 py-2.5">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div>
+            <span class="text-[10px] uppercase tracking-wider font-bold text-indigo-400">Live Check</span>
+            <h3 id="pollTitleText" class="text-xs sm:text-sm font-semibold text-white"></h3>
+          </div>
+          <span id="pollTotalVotes" class="text-[11px] text-slate-400">0 votes</span>
+        </div>
+        <div id="pollChoicesList" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- Guest Notice Banner -->
       <div id="guestNotice" class="hidden bg-amber-500/15 border-b border-amber-500/30 px-5 py-1.5 text-xs text-amber-200">
         The Host muted all guest mics. Click "Mic: Muted" below if you need to speak.
       </div>
 
+      <!-- FEATURED STAGE (Active when someone shares screen or is pinned) -->
+      <div id="featuredStage" class="hidden bg-slate-900/90 border-b border-slate-800 px-4 pt-3 pb-1 shrink-0">
+        <div class="flex items-center justify-between mb-1.5">
+          <span id="featuredLabel" class="text-xs font-semibold text-indigo-300">Featured Stage</span>
+          <button id="clearPinBtn" type="button" onclick="clearSpotlight()"
+            class="hidden text-[11px] bg-slate-800 hover:bg-slate-700 px-2.5 py-0.5 rounded">
+            Unpin
+          </button>
+        </div>
+        <div id="featuredContainer" class="relative bg-black rounded-xl overflow-hidden border border-indigo-500/40 h-52 sm:h-64 flex items-center justify-center"></div>
+      </div>
+
       <!-- VIEW 1: VIDEO GRID -->
-      <div id="videoGrid" class="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-4 overflow-y-auto">
+      <div id="videoGrid" class="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-4 overflow-y-auto min-h-0">
         <!-- Local Video Tile -->
-        <div class="relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden min-h-[200px]">
+        <div id="tile-local" class="relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden min-h-[190px] transition-all">
           <video id="localVideo" autoplay muted playsinline class="w-full h-full object-cover"></video>
-          <div id="localLabel" class="absolute bottom-2 left-2 bg-black/70 px-2.5 py-1 rounded text-xs">
+          <div class="absolute top-2 right-2 flex items-center gap-1.5">
+            <span id="speaking-local" class="hidden rounded bg-emerald-500 text-slate-950 font-bold px-2 py-0.5 text-[10px]">
+              Speaking
+            </span>
+            <button type="button" onclick="toggleSpotlight('local')"
+              class="rounded bg-black/65 hover:bg-black/85 px-2 py-0.5 text-[10px] text-slate-200">
+              Pin
+            </button>
+          </div>
+          <div id="localLabel" class="absolute bottom-2 left-2 bg-black/75 px-2.5 py-1 rounded text-xs">
             You
           </div>
         </div>
@@ -139,13 +251,21 @@
               Size:
               <input id="sizePicker" type="range" min="2" max="24" value="4" class="w-20" />
             </label>
+            <span id="boardLockBadge" class="hidden text-[11px] text-amber-300 ml-2">
+              (Host locked guest drawing — view only)
+            </span>
           </div>
 
-          <!-- Host-only Clear Board button -->
-          <button id="clearBoardBtn" type="button" onclick="clearBoard(true)"
-            class="hidden rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1.5 text-xs font-semibold">
-            Clear Board
-          </button>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="downloadBoardImage()"
+              class="rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs font-medium">
+              Save PNG
+            </button>
+            <button id="clearBoardBtn" type="button" onclick="clearBoard(true)"
+              class="hidden rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1.5 text-xs font-semibold">
+              Clear Board
+            </button>
+          </div>
         </div>
 
         <div class="relative flex-1 bg-white rounded-xl overflow-hidden border border-slate-700 min-h-0">
@@ -154,37 +274,60 @@
       </div>
 
       <!-- Bottom Controls -->
-      <footer class="flex flex-wrap items-center justify-center gap-2.5 border-t border-slate-800 bg-slate-900 p-3">
+      <footer class="flex flex-wrap items-center justify-center gap-2 border-t border-slate-800 bg-slate-900 p-2.5 sm:p-3 shrink-0">
         <button id="boardToggleBtn" type="button" onclick="toggleBoardView()"
-          class="rounded-lg bg-indigo-600 hover:bg-indigo-500 font-medium px-4 py-2 text-sm">
+          class="rounded-lg bg-indigo-600 hover:bg-indigo-500 font-medium px-3.5 py-2 text-xs sm:text-sm">
           Open Whiteboard
         </button>
         <button id="micBtn" type="button" onclick="toggleMic()"
-          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-4 py-2 text-sm">
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs sm:text-sm">
           Mic: On
         </button>
         <button id="camBtn" type="button" onclick="toggleCam()"
-          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-4 py-2 text-sm">
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs sm:text-sm">
           Camera: On
         </button>
         <button id="shareBtn" type="button" onclick="toggleShare()"
-          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-4 py-2 text-sm">
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs sm:text-sm">
           Share Screen
         </button>
         <button id="handBtn" type="button" onclick="toggleHand()"
-          class="rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-medium px-4 py-2 text-sm">
+          class="rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-medium px-3.5 py-2 text-xs sm:text-sm">
           Raise Hand
         </button>
+        <button type="button" onclick="recoverConnection()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 text-xs sm:text-sm">
+          Reconnect
+        </button>
         <button type="button" onclick="location.reload()"
-          class="rounded-lg bg-rose-600 hover:bg-rose-500 px-4 py-2 text-sm font-medium">
+          class="rounded-lg bg-rose-600 hover:bg-rose-500 px-3.5 py-2 text-xs sm:text-sm font-medium">
           Leave
         </button>
       </footer>
     </div>
 
-    <!-- Right Sidebar: Chat -->
+    <!-- Right Sidebar: Raised Hands, Lesson Notes & Chat -->
     <aside class="w-full md:w-80 border-t md:border-t-0 md:border-l border-slate-800 bg-slate-900 flex flex-col h-72 md:h-auto shrink-0">
-      <div class="border-b border-slate-800 px-4 py-3 font-semibold text-sm">Room Chat</div>
+      <!-- Raised Hands Bar -->
+      <div id="handsQueueBox" class="hidden border-b border-slate-800 bg-amber-500/10 px-4 py-2">
+        <div class="text-[11px] font-semibold text-amber-300 mb-1">Raised Hands</div>
+        <div id="handsQueueList" class="flex flex-wrap gap-1.5 text-xs"></div>
+      </div>
+
+      <!-- Lesson Notes Strip -->
+      <div class="border-b border-slate-800 px-4 py-2.5 bg-slate-900/70">
+        <div class="flex items-center justify-between mb-1">
+          <span class="text-xs font-semibold text-slate-300">Lesson Notes</span>
+          <span class="text-[10px] text-slate-500">Local</span>
+        </div>
+        <textarea id="lessonNotesInput" rows="2" placeholder="Jot down key points, prompts, or reminders..."
+          class="w-full rounded-lg bg-slate-800/90 px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:ring-1 focus:ring-emerald-500 resize-none"></textarea>
+      </div>
+
+      <div class="border-b border-slate-800 px-4 py-2.5 font-semibold text-sm flex items-center justify-between">
+        <span>Classroom Chat</span>
+        <span class="text-[11px] font-normal text-slate-400">Live</span>
+      </div>
       <div id="chatBox" class="flex-1 overflow-y-auto p-3 space-y-2 text-sm"></div>
       <form onsubmit="sendChat(event)" class="flex gap-2 border-t border-slate-800 p-3">
         <input id="chatInput" type="text" placeholder="Type a message..."
@@ -200,6 +343,7 @@
     const SUPABASE_URL = "https://pnymewtotfnqctettvty.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_59lascgs50rVfGdgH4OC7A_d0y6IS_m";
 
+    // Rotate/replace this credential in Metered if it was previously shared publicly
     const iceServers = [
       {
         urls: "stun:stun.relay.metered.ca:80"
@@ -226,10 +370,13 @@
       }
     ];
 
-    let lobbyMode = "host"; // "host" or "guest"
+    let lobbyMode = "host";
     let isHost = false;
     let roomLocked = false;
+    let allowGuestShare = true;
+    let allowGuestBoard = true;
     let hostPin = "";
+    let currentRoomCode = "";
 
     let sbClient = null;
     let channel = null;
@@ -237,11 +384,24 @@
     let myPeerId = "";
     let myName = "";
     let localStream = null;
+    let screenStream = null;
     let isSharing = false;
     let handRaised = false;
     let boardVisible = false;
+    let spotlightTarget = null;
+    let activeScreenSharer = null;
+
+    // Timer & Poll state
+    let timerInterval = null;
+    let remainingSeconds = 0;
+    let activePoll = null; // { question, options: [], votesByPeer: {} }
+    let myPollVote = null;
+
     const calls = {};
     const peerNames = {};
+    const raisedHandsMap = {}; // id -> name
+    const audioMonitors = {};
+    const strokeHistory = [];
 
     // Whiteboard state
     let canvas = null;
@@ -250,6 +410,15 @@
     let tool = "pen";
     let lastNormX = null;
     let lastNormY = null;
+
+    (function initFromQuery() {
+      const params = new URLSearchParams(window.location.search);
+      const roomParam = params.get("room");
+      if (roomParam) {
+        document.getElementById("roomInput").value = roomParam.trim();
+        setLobbyMode("guest");
+      }
+    })();
 
     function setLobbyMode(mode) {
       lobbyMode = mode;
@@ -280,7 +449,20 @@
     }
 
     function randomRoom() {
-      document.getElementById("roomInput").value = "room-" + Math.random().toString(36).substring(2, 7);
+      document.getElementById("roomInput").value = "class-" + Math.random().toString(36).substring(2, 7);
+    }
+
+    function copyInviteLink() {
+      const url = new URL(window.location.href);
+      url.searchParams.set("room", currentRoomCode);
+      navigator.clipboard?.writeText(url.toString()).then(() => {
+        const btn = document.getElementById("copyInviteBtn");
+        const prev = btn.textContent;
+        btn.textContent = "Invite Link Copied ✓";
+        setTimeout(() => { btn.textContent = prev; }, 2000);
+      }).catch(() => {
+        prompt("Copy this invite link:", url.toString());
+      });
     }
 
     function applyRoleUI() {
@@ -301,6 +483,28 @@
         hostDash.classList.remove("flex");
         clearBtn.classList.add("hidden");
       }
+      updatePermissionsUI();
+    }
+
+    function updatePermissionsUI() {
+      const shareBtn = document.getElementById("shareBtn");
+      const lockBadge = document.getElementById("boardLockBadge");
+
+      if (!isHost && !allowGuestShare && !isSharing) {
+        shareBtn.disabled = true;
+        shareBtn.classList.add("opacity-40", "cursor-not-allowed");
+        shareBtn.title = "Screen sharing disabled by Host";
+      } else {
+        shareBtn.disabled = false;
+        shareBtn.classList.remove("opacity-40", "cursor-not-allowed");
+        shareBtn.title = "";
+      }
+
+      if (!isHost && !allowGuestBoard) {
+        lockBadge.classList.remove("hidden");
+      } else {
+        lockBadge.classList.add("hidden");
+      }
     }
 
     async function joinRoom() {
@@ -315,11 +519,12 @@
 
       isHost = lobbyMode === "host";
       myName = nameVal;
+      currentRoomCode = roomVal;
 
       document.getElementById("lobby").classList.add("hidden");
       document.getElementById("classroom").classList.remove("hidden");
       document.getElementById("classroom").classList.add("flex");
-      document.getElementById("roomTitle").textContent = "Room: " + roomVal;
+      document.getElementById("roomTitle").textContent = roomVal;
       document.getElementById("localLabel").textContent = `${myName} (${isHost ? "Host" : "You"})`;
 
       applyRoleUI();
@@ -352,6 +557,7 @@
       const localVid = document.getElementById("localVideo");
       localVid.srcObject = localStream;
       localVid.play().catch(() => {});
+      startAudioMonitor("local", localStream, true);
 
       sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -387,7 +593,7 @@
         myPeerId = id;
         document.getElementById("statusText").textContent =
           `Connected (${hasCam ? "Cam OK" : "No Cam"}, ${hasMic ? "Mic OK" : "No Mic"})`;
-        setPeerDebug(isHost ? "Room ready. Waiting for guests..." : "Connected to room.");
+        setPeerDebug(isHost ? "Classroom open. Waiting for guests..." : "Connected to classroom.");
 
         channel = sbClient.channel("live-class-" + roomVal, {
           config: { presence: { key: id } }
@@ -410,8 +616,14 @@
           if (isHost) {
             channel.send({
               type: "broadcast",
-              event: "lockState",
-              payload: { locked: roomLocked }
+              event: "roomSync",
+              payload: {
+                locked: roomLocked,
+                allowGuestShare,
+                allowGuestBoard,
+                strokes: strokeHistory.slice(-250),
+                poll: activePoll
+              }
             });
           }
 
@@ -430,7 +642,11 @@
             calls[key].close();
             delete calls[key];
           }
+          delete raisedHandsMap[key];
+          renderHandsQueue();
           removeVideo(key);
+          if (spotlightTarget === key) clearSpotlight();
+          if (activeScreenSharer === key) setFeaturedScreen(null);
           updateCount();
         });
 
@@ -444,16 +660,93 @@
           document.getElementById("guestNotice").classList.remove("hidden");
         });
 
-        channel.on("broadcast", { event: "lockState" }, ({ payload }) => {
-          if (!isHost) {
-            roomLocked = Boolean(payload?.locked);
+        channel.on("broadcast", { event: "kickGuest" }, ({ payload }) => {
+          if (!isHost && payload?.targetPeerId === myPeerId) {
+            alert("You were removed from the classroom by the Host.");
+            location.reload();
+          }
+        });
+
+        channel.on("broadcast", { event: "roomSync" }, ({ payload }) => {
+          if (!isHost && payload) {
+            roomLocked = Boolean(payload.locked);
+            allowGuestShare = payload.allowGuestShare !== false;
+            allowGuestBoard = payload.allowGuestBoard !== false;
+            updatePermissionsUI();
+            if (Array.isArray(payload.strokes) && payload.strokes.length > 0) {
+              payload.strokes.forEach((s) => {
+                strokeHistory.push(s);
+                drawSegmentFromNorm(s);
+              });
+            }
+            if (payload.poll) {
+              activePoll = payload.poll;
+              renderActivePoll();
+            }
+          }
+        });
+
+        channel.on("broadcast", { event: "permissionsUpdate" }, ({ payload }) => {
+          if (!isHost && payload) {
+            allowGuestShare = payload.allowGuestShare !== false;
+            allowGuestBoard = payload.allowGuestBoard !== false;
+            updatePermissionsUI();
           }
         });
 
         channel.on("broadcast", { event: "roomLockedNotice" }, ({ payload }) => {
           if (!isHost && payload?.targetPeerId === myPeerId) {
-            alert("The Host has locked this room.");
+            alert("The Host has locked this classroom.");
             location.reload();
+          }
+        });
+
+        channel.on("broadcast", { event: "screenShareState" }, ({ payload }) => {
+          if (!payload) return;
+          if (payload.sharing) {
+            setFeaturedScreen(payload.peerId, payload.name);
+          } else if (activeScreenSharer === payload.peerId) {
+            setFeaturedScreen(null);
+          }
+        });
+
+        channel.on("broadcast", { event: "timerSync" }, ({ payload }) => {
+          if (!payload) return;
+          if (payload.running) {
+            runCountdownDisplay(payload.seconds);
+          } else {
+            stopClassTimer(false);
+          }
+        });
+
+        channel.on("broadcast", { event: "pollLaunch" }, ({ payload }) => {
+          if (!payload) return;
+          activePoll = payload;
+          myPollVote = null;
+          renderActivePoll();
+        });
+
+        channel.on("broadcast", { event: "pollVote" }, ({ payload }) => {
+          if (!activePoll || !payload) return;
+          activePoll.votesByPeer[payload.voterId] = payload.optionIndex;
+          renderActivePoll();
+        });
+
+        channel.on("broadcast", { event: "pollClose" }, () => {
+          activePoll = null;
+          myPollVote = null;
+          document.getElementById("activePollCard").classList.add("hidden");
+        });
+
+        channel.on("broadcast", { event: "lowerAllHands" }, () => {
+          Object.keys(raisedHandsMap).forEach((k) => delete raisedHandsMap[k]);
+          renderHandsQueue();
+          document.querySelectorAll("[data-peer-tile] [id^='label-'], #localLabel").forEach((el) => {
+            el.textContent = el.textContent.replace(" ✋", "");
+          });
+          if (handRaised) {
+            handRaised = false;
+            document.getElementById("handBtn").textContent = "Raise Hand";
           }
         });
 
@@ -462,14 +755,16 @@
         });
 
         channel.on("broadcast", { event: "hand" }, ({ payload }) => {
-          setHandBadge(payload.peerId, payload.raised);
+          setHandBadge(payload.peerId, payload.raised, payload.name);
         });
 
         channel.on("broadcast", { event: "draw" }, ({ payload }) => {
+          strokeHistory.push(payload);
           drawSegmentFromNorm(payload);
         });
 
         channel.on("broadcast", { event: "clearBoard" }, () => {
+          strokeHistory.length = 0;
           clearBoard(false);
         });
 
@@ -484,6 +779,153 @@
           }
         });
       });
+    }
+
+    // ==================== TEACHER TIMER & POLLS ====================
+    function startClassTimer(seconds) {
+      if (!isHost) return;
+      runCountdownDisplay(seconds);
+      channel?.send({
+        type: "broadcast",
+        event: "timerSync",
+        payload: { running: true, seconds }
+      });
+    }
+
+    function runCountdownDisplay(seconds) {
+      clearInterval(timerInterval);
+      remainingSeconds = seconds;
+      const badge = document.getElementById("timerBadge");
+      badge.classList.remove("hidden");
+
+      const tick = () => {
+        const mins = String(Math.floor(remainingSeconds / 60)).padStart(2, "0");
+        const secs = String(remainingSeconds % 60).padStart(2, "0");
+        badge.textContent = `${mins}:${secs}`;
+        if (remainingSeconds <= 0) {
+          clearInterval(timerInterval);
+          badge.textContent = "Time's Up";
+          return;
+        }
+        remainingSeconds -= 1;
+      };
+      tick();
+      timerInterval = setInterval(tick, 1000);
+    }
+
+    function stopClassTimer(broadcastIt = true) {
+      clearInterval(timerInterval);
+      remainingSeconds = 0;
+      document.getElementById("timerBadge").classList.add("hidden");
+      if (broadcastIt && isHost) {
+        channel?.send({
+          type: "broadcast",
+          event: "timerSync",
+          payload: { running: false, seconds: 0 }
+        });
+      }
+    }
+
+    function togglePollCreator() {
+      if (!isHost) return;
+      document.getElementById("pollCreatorBox").classList.toggle("hidden");
+    }
+
+    function launchPoll() {
+      if (!isHost) return;
+      const q = document.getElementById("pollQuestionInput").value.trim();
+      const opts = document.getElementById("pollOptionsInput").value
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      if (!q || opts.length < 2) {
+        alert("Enter a question and at least 2 comma-separated options.");
+        return;
+      }
+
+      activePoll = {
+        question: q,
+        options: opts,
+        votesByPeer: {}
+      };
+      myPollVote = null;
+      renderActivePoll();
+      document.getElementById("pollCreatorBox").classList.add("hidden");
+
+      channel?.send({
+        type: "broadcast",
+        event: "pollLaunch",
+        payload: activePoll
+      });
+    }
+
+    function submitPollVote(optionIndex) {
+      if (!activePoll) return;
+      myPollVote = optionIndex;
+      const voterId = myPeerId || "local";
+      activePoll.votesByPeer[voterId] = optionIndex;
+      renderActivePoll();
+
+      channel?.send({
+        type: "broadcast",
+        event: "pollVote",
+        payload: { voterId, optionIndex }
+      });
+    }
+
+    function closePoll() {
+      if (!isHost) return;
+      activePoll = null;
+      myPollVote = null;
+      document.getElementById("activePollCard").classList.add("hidden");
+      channel?.send({
+        type: "broadcast",
+        event: "pollClose",
+        payload: {}
+      });
+    }
+
+    function renderActivePoll() {
+      const card = document.getElementById("activePollCard");
+      if (!activePoll) {
+        card.classList.add("hidden");
+        return;
+      }
+
+      card.classList.remove("hidden");
+      document.getElementById("pollTitleText").textContent = activePoll.question;
+
+      const votes = Object.values(activePoll.votesByPeer || {});
+      const total = votes.length;
+      document.getElementById("pollTotalVotes").textContent = `${total} ${total === 1 ? "vote" : "votes"}`;
+
+      const counts = activePoll.options.map((_, idx) => votes.filter((v) => v === idx).length);
+      const list = document.getElementById("pollChoicesList");
+      list.innerHTML = "";
+
+      activePoll.options.forEach((opt, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const isSelected = myPollVote === idx;
+        btn.className = isSelected
+          ? "rounded-lg bg-indigo-600 border border-indigo-400 px-3 py-1.5 text-xs font-semibold text-white"
+          : "rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1.5 text-xs text-slate-200";
+        btn.textContent = `${opt} (${counts[idx]})`;
+        btn.onclick = () => submitPollVote(idx);
+        list.appendChild(btn);
+      });
+    }
+
+    function recoverConnection() {
+      setPeerDebug("Reconnecting signaling & media...");
+      if (peer && peer.disconnected) {
+        peer.reconnect();
+      }
+      if (channel && channel.state !== "joined") {
+        channel.subscribe();
+      }
+      unmuteIncomingAudio();
     }
 
     // ==================== HOST-ONLY CONTROLS ====================
@@ -506,9 +948,192 @@
       document.getElementById("lockRoomBtn").textContent = roomLocked ? "Room: Locked" : "Room: Open";
       channel?.send({
         type: "broadcast",
-        event: "lockState",
-        payload: { locked: roomLocked }
+        event: "roomSync",
+        payload: {
+          locked: roomLocked,
+          allowGuestShare,
+          allowGuestBoard,
+          strokes: [],
+          poll: activePoll
+        }
       });
+    }
+
+    function toggleGuestSharePermission() {
+      if (!isHost) return;
+      allowGuestShare = !allowGuestShare;
+      document.getElementById("guestSharePermBtn").textContent =
+        allowGuestShare ? "Guest Share: Allowed" : "Guest Share: Blocked";
+      channel?.send({
+        type: "broadcast",
+        event: "permissionsUpdate",
+        payload: { allowGuestShare, allowGuestBoard }
+      });
+    }
+
+    function toggleGuestBoardPermission() {
+      if (!isHost) return;
+      allowGuestBoard = !allowGuestBoard;
+      document.getElementById("guestBoardPermBtn").textContent =
+        allowGuestBoard ? "Guest Board: Allowed" : "Guest Board: Blocked";
+      channel?.send({
+        type: "broadcast",
+        event: "permissionsUpdate",
+        payload: { allowGuestShare, allowGuestBoard }
+      });
+    }
+
+    function lowerAllHands() {
+      if (!isHost) return;
+      Object.keys(raisedHandsMap).forEach((k) => delete raisedHandsMap[k]);
+      renderHandsQueue();
+      document.querySelectorAll("[data-peer-tile] [id^='label-'], #localLabel").forEach((el) => {
+        el.textContent = el.textContent.replace(" ✋", "");
+      });
+      if (handRaised) {
+        handRaised = false;
+        document.getElementById("handBtn").textContent = "Raise Hand";
+      }
+      channel?.send({
+        type: "broadcast",
+        event: "lowerAllHands",
+        payload: {}
+      });
+    }
+
+    function kickGuest(peerId) {
+      if (!isHost) return;
+      channel?.send({
+        type: "broadcast",
+        event: "kickGuest",
+        payload: { targetPeerId: peerId }
+      });
+      if (calls[peerId]) {
+        calls[peerId].close();
+        delete calls[peerId];
+      }
+      delete raisedHandsMap[peerId];
+      renderHandsQueue();
+      removeVideo(peerId);
+      updateCount();
+    }
+
+    // ==================== FEATURED STAGE & PINNING ====================
+    function setFeaturedScreen(sharerId, sharerName) {
+      activeScreenSharer = sharerId;
+      renderFeaturedStage();
+    }
+
+    function toggleSpotlight(targetId) {
+      spotlightTarget = spotlightTarget === targetId ? null : targetId;
+      renderFeaturedStage();
+    }
+
+    function clearSpotlight() {
+      spotlightTarget = null;
+      renderFeaturedStage();
+    }
+
+    function renderFeaturedStage() {
+      const stage = document.getElementById("featuredStage");
+      const container = document.getElementById("featuredContainer");
+      const label = document.getElementById("featuredLabel");
+      const unpinBtn = document.getElementById("clearPinBtn");
+
+      container.innerHTML = "";
+      const activeId = activeScreenSharer || spotlightTarget;
+
+      if (!activeId) {
+        stage.classList.add("hidden");
+        unpinBtn.classList.add("hidden");
+        return;
+      }
+
+      stage.classList.remove("hidden");
+      if (activeScreenSharer) {
+        const who = activeScreenSharer === "local"
+          ? `${myName} (Screen Share)`
+          : `${peerNames[activeScreenSharer] || "Participant"} (Screen Share)`;
+        label.textContent = "Sharing Screen: " + who;
+        unpinBtn.classList.add("hidden");
+      } else {
+        const who = spotlightTarget === "local"
+          ? myName
+          : (peerNames[spotlightTarget] || "Participant");
+        label.textContent = "Pinned: " + who;
+        unpinBtn.classList.remove("hidden");
+      }
+
+      const sourceVid = activeId === "local"
+        ? document.getElementById("localVideo")
+        : document.getElementById("vid-" + activeId);
+
+      if (sourceVid && sourceVid.srcObject) {
+        const previewVid = document.createElement("video");
+        previewVid.srcObject = sourceVid.srcObject;
+        previewVid.autoplay = true;
+        previewVid.playsInline = true;
+        previewVid.muted = true;
+        previewVid.className = "w-full h-full object-contain";
+        container.appendChild(previewVid);
+      }
+    }
+
+    // ==================== ACTIVE SPEAKER MONITOR ====================
+    function startAudioMonitor(id, stream, isLocal) {
+      stopAudioMonitor(id);
+      const audioTracks = stream?.getAudioTracks() || [];
+      if (audioTracks.length === 0) return;
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+
+      try {
+        const audioCtx = new AudioCtx();
+        const source = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+
+        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+        const interval = setInterval(() => {
+          if (audioCtx.state === "suspended") {
+            audioCtx.resume().catch(() => {});
+          }
+          const trackEnabled = stream.getAudioTracks().some((t) => t.enabled);
+          if (!trackEnabled) {
+            setSpeakingUI(id, false);
+            return;
+          }
+          analyser.getByteFrequencyData(dataArray);
+          let sum = 0;
+          for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+          const avg = sum / dataArray.length;
+          setSpeakingUI(id, avg > (isLocal ? 18 : 14));
+        }, 160);
+
+        audioMonitors[id] = { audioCtx, interval };
+      } catch (e) {}
+    }
+
+    function stopAudioMonitor(id) {
+      if (audioMonitors[id]) {
+        clearInterval(audioMonitors[id].interval);
+        audioMonitors[id].audioCtx?.close().catch(() => {});
+        delete audioMonitors[id];
+      }
+      setSpeakingUI(id, false);
+    }
+
+    function setSpeakingUI(id, isSpeaking) {
+      const tile = document.getElementById(id === "local" ? "tile-local" : "tile-" + id);
+      const badge = document.getElementById(id === "local" ? "speaking-local" : "speaking-" + id);
+      if (tile) {
+        tile.classList.toggle("speaking-ring", isSpeaking);
+      }
+      if (badge) {
+        badge.classList.toggle("hidden", !isSpeaking);
+      }
     }
 
     // ==================== WHITEBOARD FUNCTIONS ====================
@@ -552,7 +1177,10 @@
         board.classList.remove("hidden");
         board.classList.add("flex");
         btn.textContent = "Back to Videos";
-        setTimeout(resizeCanvas, 50);
+        setTimeout(() => {
+          resizeCanvas();
+          strokeHistory.forEach((s) => drawSegmentFromNorm(s));
+        }, 50);
       } else {
         board.classList.add("hidden");
         board.classList.remove("flex");
@@ -582,6 +1210,7 @@
     }
 
     function startDraw(e) {
+      if (!isHost && !allowGuestBoard) return;
       drawing = true;
       const pt = getNormCoords(e);
       lastNormX = pt.x;
@@ -590,7 +1219,7 @@
     }
 
     function moveDraw(e) {
-      if (!drawing) return;
+      if (!drawing || (!isHost && !allowGuestBoard)) return;
       const pt = getNormCoords(e);
       const strokeData = {
         x0: lastNormX,
@@ -601,6 +1230,7 @@
         size: Number(document.getElementById("sizePicker").value) * (tool === "eraser" ? 3 : 1)
       };
 
+      strokeHistory.push(strokeData);
       drawSegmentFromNorm(strokeData);
       if (channel) {
         channel.send({
@@ -634,9 +1264,18 @@
       ctx.restore();
     }
 
+    function downloadBoardImage() {
+      if (!canvas) return;
+      const link = document.createElement("a");
+      link.download = `${currentRoomCode || "classroom"}-whiteboard.png`;
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+    }
+
     function clearBoard(broadcastIt) {
       if (broadcastIt && !isHost) return;
       if (!ctx || !canvas) return;
+      strokeHistory.length = 0;
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       if (broadcastIt && channel) {
@@ -656,7 +1295,7 @@
         tile = document.createElement("div");
         tile.id = "tile-" + peerId;
         tile.setAttribute("data-peer-tile", peerId);
-        tile.className = "relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden min-h-[200px]";
+        tile.className = "relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden min-h-[190px] transition-all";
 
         const vid = document.createElement("video");
         vid.id = "vid-" + peerId;
@@ -666,11 +1305,38 @@
         vid.volume = 1.0;
         vid.className = "w-full h-full object-cover";
 
+        const topRight = document.createElement("div");
+        topRight.className = "absolute top-2 right-2 flex items-center gap-1.5";
+
+        const speakBadge = document.createElement("span");
+        speakBadge.id = "speaking-" + peerId;
+        speakBadge.textContent = "Speaking";
+        speakBadge.className = "hidden rounded bg-emerald-500 text-slate-950 font-bold px-2 py-0.5 text-[10px]";
+
+        const pinBtn = document.createElement("button");
+        pinBtn.type = "button";
+        pinBtn.textContent = "Pin";
+        pinBtn.onclick = () => toggleSpotlight(peerId);
+        pinBtn.className = "rounded bg-black/65 hover:bg-black/85 px-2 py-0.5 text-[10px] text-slate-200";
+
+        topRight.appendChild(speakBadge);
+        topRight.appendChild(pinBtn);
+
+        if (isHost) {
+          const kickBtn = document.createElement("button");
+          kickBtn.type = "button";
+          kickBtn.textContent = "Remove";
+          kickBtn.onclick = () => kickGuest(peerId);
+          kickBtn.className = "rounded bg-rose-600/85 hover:bg-rose-600 px-2 py-0.5 text-[10px] text-white";
+          topRight.appendChild(kickBtn);
+        }
+
         const badge = document.createElement("div");
         badge.id = "label-" + peerId;
-        badge.className = "absolute bottom-2 left-2 bg-black/70 px-2.5 py-1 rounded text-xs";
+        badge.className = "absolute bottom-2 left-2 bg-black/75 px-2.5 py-1 rounded text-xs";
 
         tile.appendChild(vid);
+        tile.appendChild(topRight);
         tile.appendChild(badge);
         document.getElementById("videoGrid").appendChild(tile);
       }
@@ -687,9 +1353,14 @@
         console.warn("Audio autoplay blocked until user click:", err);
       });
 
+      startAudioMonitor(peerId, stream, false);
+
       const audioStatus = audioTracks.length > 0 ? " 🔊" : " (no mic)";
       document.getElementById("label-" + peerId).textContent = labelName + audioStatus;
       updateCount();
+      if (spotlightTarget === peerId || activeScreenSharer === peerId) {
+        renderFeaturedStage();
+      }
     }
 
     function unmuteIncomingAudio() {
@@ -705,6 +1376,7 @@
     }
 
     function removeVideo(peerId) {
+      stopAudioMonitor(peerId);
       const tile = document.getElementById("tile-" + peerId);
       if (tile) tile.remove();
       updateCount();
@@ -728,17 +1400,48 @@
     }
 
     async function toggleShare() {
+      if (!isHost && !allowGuestShare && !isSharing) {
+        alert("The Host has disabled guest screen sharing.");
+        return;
+      }
+
       if (!isSharing) {
         try {
-          const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+          try {
+            screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+          } catch (_) {
+            screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+          }
+
           const screenTrack = screenStream.getVideoTracks()[0];
+          const shareAudioTrack = screenStream.getAudioTracks()[0];
+
           Object.values(calls).forEach((call) => {
-            const sender = call.peerConnection?.getSenders().find((s) => s.track?.kind === "video");
-            if (sender) sender.replaceTrack(screenTrack);
+            const pc = call.peerConnection;
+            if (!pc) return;
+            const videoSender = pc.getSenders().find((s) => s.track?.kind === "video");
+            if (videoSender && screenTrack) {
+              videoSender.replaceTrack(screenTrack);
+            }
+            if (shareAudioTrack) {
+              const audioSender = pc.getSenders().find((s) => s.track?.kind === "audio");
+              if (audioSender) {
+                audioSender.replaceTrack(shareAudioTrack);
+              }
+            }
           });
+
           document.getElementById("localVideo").srcObject = screenStream;
           document.getElementById("shareBtn").textContent = "Stop Share";
           isSharing = true;
+          setFeaturedScreen("local", myName);
+
+          channel?.send({
+            type: "broadcast",
+            event: "screenShareState",
+            payload: { sharing: true, peerId: myPeerId, name: myName }
+          });
+
           screenTrack.onended = () => stopShare();
         } catch (e) {
           console.log("Screen share cancelled");
@@ -750,35 +1453,94 @@
 
     function stopShare() {
       const camTrack = localStream?.getVideoTracks()[0];
-      if (!camTrack) return;
+      const micTrack = localStream?.getAudioTracks()[0];
+
+      if (screenStream) {
+        screenStream.getTracks().forEach((t) => t.stop());
+        screenStream = null;
+      }
+
       Object.values(calls).forEach((call) => {
-        const sender = call.peerConnection?.getSenders().find((s) => s.track?.kind === "video");
-        if (sender) sender.replaceTrack(camTrack);
+        const pc = call.peerConnection;
+        if (!pc) return;
+        const videoSender = pc.getSenders().find((s) => s.track?.kind === "video");
+        if (videoSender) {
+          videoSender.replaceTrack(camTrack || null);
+        }
+        const audioSender = pc.getSenders().find((s) => s.track?.kind === "audio");
+        if (audioSender && micTrack) {
+          audioSender.replaceTrack(micTrack);
+        }
       });
+
       document.getElementById("localVideo").srcObject = localStream;
       document.getElementById("shareBtn").textContent = "Share Screen";
       isSharing = false;
+      if (activeScreenSharer === "local") {
+        setFeaturedScreen(null);
+      }
+
+      channel?.send({
+        type: "broadcast",
+        event: "screenShareState",
+        payload: { sharing: false, peerId: myPeerId, name: myName }
+      });
     }
 
     function toggleHand() {
       handRaised = !handRaised;
       document.getElementById("handBtn").textContent = handRaised ? "Lower Hand" : "Raise Hand";
-      setHandBadge("local", handRaised);
+      setHandBadge("local", handRaised, myName);
       if (channel) {
         channel.send({
           type: "broadcast",
           event: "hand",
-          payload: { peerId: myPeerId, raised: handRaised }
+          payload: { peerId: myPeerId, raised: handRaised, name: myName }
         });
       }
     }
 
-    function setHandBadge(who, raised) {
+    function setHandBadge(who, raised, senderName) {
+      const key = who === "local" ? (myPeerId || "local") : who;
+      const personLabel = who === "local" ? myName : (senderName || peerNames[who] || "Guest");
+      if (raised) {
+        raisedHandsMap[key] = personLabel;
+      } else {
+        delete raisedHandsMap[key];
+      }
+      renderHandsQueue();
+
       const el = who === "local"
         ? document.getElementById("localLabel")
         : document.getElementById("label-" + who);
       if (!el) return;
       el.textContent = el.textContent.replace(" ✋", "") + (raised ? " ✋" : "");
+    }
+
+    function renderHandsQueue() {
+      const box = document.getElementById("handsQueueBox");
+      const list = document.getElementById("handsQueueList");
+      const entries = Object.entries(raisedHandsMap);
+
+      if (entries.length === 0) {
+        box.classList.add("hidden");
+        list.innerHTML = "";
+        return;
+      }
+
+      box.classList.remove("hidden");
+      list.innerHTML = "";
+      entries.forEach(([id, label]) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.textContent = `✋ ${label}`;
+        chip.className = "rounded-full bg-amber-500/20 border border-amber-400/40 px-2.5 py-0.5 text-[11px] text-amber-100 hover:bg-amber-500/30";
+        chip.onclick = () => {
+          if (id === myPeerId || id === "local") toggleSpotlight("local");
+          else toggleSpotlight(id);
+        };
+        list.appendChild(chip);
+      });
     }
 
     function sendChat(e) {
