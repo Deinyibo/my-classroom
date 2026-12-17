@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Live Classroom (Up to 6 People)</title>
+  <title>Live Room (Host & Guests)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -13,51 +13,99 @@
   <!-- LOBBY SCREEN -->
   <div id="lobby" class="flex-1 flex items-center justify-center p-4">
     <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-xl">
-      <h1 class="text-2xl font-bold">Live Classroom</h1>
-      <p class="text-sm text-slate-400">Free classroom for up to 6 people with live whiteboard.</p>
+      <div>
+        <h1 class="text-2xl font-bold">Live Room</h1>
+        <p class="text-sm text-slate-400">Create a room as Host or join as a Guest (up to 6 people).</p>
+      </div>
+
+      <!-- Mode Switcher -->
+      <div class="grid grid-cols-2 gap-2 bg-slate-800 p-1 rounded-xl">
+        <button id="modeHostBtn" type="button" onclick="setLobbyMode('host')"
+          class="rounded-lg bg-emerald-600 py-2 text-xs font-semibold">
+          Create Room (Host)
+        </button>
+        <button id="modeGuestBtn" type="button" onclick="setLobbyMode('guest')"
+          class="rounded-lg text-slate-300 hover:text-white py-2 text-xs font-semibold">
+          Join Room (Guest)
+        </button>
+      </div>
 
       <div>
         <label class="block text-xs text-slate-400 mb-1">Your Name</label>
-        <input id="nameInput" type="text" placeholder="e.g. Teacher Joy"
+        <input id="nameInput" type="text" placeholder="e.g. Alex"
           class="w-full rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
       </div>
 
       <div>
         <label class="block text-xs text-slate-400 mb-1">Room Code</label>
         <div class="flex gap-2">
-          <input id="roomInput" type="text" placeholder="e.g. class-1"
+          <input id="roomInput" type="text" placeholder="e.g. room-abc12"
             class="flex-1 rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
-          <button type="button" onclick="randomRoom()"
+          <button id="randomBtn" type="button" onclick="randomRoom()"
             class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2 text-xs">
             Random
           </button>
         </div>
       </div>
 
-      <button type="button" onclick="joinClassroom()"
+      <div id="hostPinBox">
+        <label class="block text-xs text-slate-400 mb-1">Host Passcode (Optional — keeps Host role yours)</label>
+        <input id="pinInput" type="password" placeholder="e.g. 1234"
+          class="w-full rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+      </div>
+
+      <button id="enterBtn" type="button" onclick="joinRoom()"
         class="w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 py-2.5 font-semibold">
-        Join Classroom
+        Create & Enter as Host
       </button>
     </div>
   </div>
 
-  <!-- CLASSROOM SCREEN -->
+  <!-- ROOM SCREEN -->
   <div id="classroom" class="hidden flex-1 flex-col md:flex-row h-screen">
     <!-- Left / Main Stage Area -->
     <div class="flex-1 flex flex-col min-w-0">
       <header class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-5 py-3">
         <div>
-          <h2 id="roomTitle" class="font-semibold">Room</h2>
+          <div class="flex items-center gap-2">
+            <h2 id="roomTitle" class="font-semibold">Room</h2>
+            <span id="roleBadge" class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+              HOST
+            </span>
+          </div>
           <p id="statusText" class="text-xs text-slate-400">Connecting...</p>
+          <p id="peerDebugText" class="text-[11px] text-amber-300/90"></p>
         </div>
+
         <div class="flex items-center gap-2">
-          <button id="soundFixBtn" type="button" onclick="enableAllAudio()"
-            class="rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold px-3 py-1 text-xs">
-            Unmute All Voices
+          <!-- Single Unmute Control -->
+          <button id="unmuteAudioBtn" type="button" onclick="unmuteIncomingAudio()"
+            class="rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold px-3.5 py-1 text-xs">
+            Unmute Audio
           </button>
           <span id="countBadge" class="rounded-full bg-slate-800 px-3 py-1 text-xs">1 / 6</span>
         </div>
       </header>
+
+      <!-- HOST-ONLY DASHBOARD BAR (Hidden from Guests) -->
+      <div id="hostDashboard" class="hidden flex-wrap items-center justify-between gap-2 bg-emerald-950/40 border-b border-emerald-800/50 px-5 py-2">
+        <span class="text-xs font-semibold text-emerald-300">Host Controls</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="muteAllBtn" type="button" onclick="hostMuteAll()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 text-xs font-medium">
+            Mute All Guests
+          </button>
+          <button id="lockRoomBtn" type="button" onclick="toggleLockRoom()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 text-xs font-medium">
+            Room: Open
+          </button>
+        </div>
+      </div>
+
+      <!-- Guest Notice Banner (shown when Host mutes all) -->
+      <div id="guestNotice" class="hidden bg-amber-500/15 border-b border-amber-500/30 px-5 py-1.5 text-xs text-amber-200">
+        The Host muted all guest mics. Click "Mic: Muted" below if you need to speak.
+      </div>
 
       <!-- VIEW 1: VIDEO GRID -->
       <div id="videoGrid" class="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-4 overflow-y-auto">
@@ -72,7 +120,6 @@
 
       <!-- VIEW 2: SHARED WHITEBOARD -->
       <div id="whiteboardArea" class="hidden flex-1 flex-col bg-slate-900 p-3 gap-2 min-h-0">
-        <!-- Whiteboard Toolbar -->
         <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-800 rounded-xl px-3 py-2">
           <div class="flex flex-wrap items-center gap-2">
             <button id="penBtn" type="button" onclick="setTool('pen')"
@@ -94,13 +141,13 @@
             </label>
           </div>
 
-          <button type="button" onclick="clearBoard(true)"
-            class="rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1.5 text-xs font-semibold">
+          <!-- Host-only Clear Board button -->
+          <button id="clearBoardBtn" type="button" onclick="clearBoard(true)"
+            class="hidden rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1.5 text-xs font-semibold">
             Clear Board
           </button>
         </div>
 
-        <!-- Drawing Canvas -->
         <div class="relative flex-1 bg-white rounded-xl overflow-hidden border border-slate-700 min-h-0">
           <canvas id="boardCanvas" class="w-full h-full block touch-none cursor-crosshair"></canvas>
         </div>
@@ -137,7 +184,7 @@
 
     <!-- Right Sidebar: Chat -->
     <aside class="w-full md:w-80 border-t md:border-t-0 md:border-l border-slate-800 bg-slate-900 flex flex-col h-72 md:h-auto shrink-0">
-      <div class="border-b border-slate-800 px-4 py-3 font-semibold text-sm">Class Chat</div>
+      <div class="border-b border-slate-800 px-4 py-3 font-semibold text-sm">Room Chat</div>
       <div id="chatBox" class="flex-1 overflow-y-auto p-3 space-y-2 text-sm"></div>
       <form onsubmit="sendChat(event)" class="flex gap-2 border-t border-slate-800 p-3">
         <input id="chatInput" type="text" placeholder="Type a message..."
@@ -152,6 +199,37 @@
   <script>
     const SUPABASE_URL = "https://pnymewtotfnqctettvty.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_59lascgs50rVfGdgH4OC7A_d0y6IS_m";
+
+    const iceServers = [
+      {
+        urls: "stun:stun.relay.metered.ca:80"
+      },
+      {
+        urls: "turn:global.relay.metered.ca:80",
+        username: "7138cf6775fab6ab039862ce",
+        credential: "Pw7DuK8B83mLPyvi"
+      },
+      {
+        urls: "turn:global.relay.metered.ca:80?transport=tcp",
+        username: "7138cf6775fab6ab039862ce",
+        credential: "Pw7DuK8B83mLPyvi"
+      },
+      {
+        urls: "turn:global.relay.metered.ca:443",
+        username: "7138cf6775fab6ab039862ce",
+        credential: "Pw7DuK8B83mLPyvi"
+      },
+      {
+        urls: "turns:global.relay.metered.ca:443?transport=tcp",
+        username: "7138cf6775fab6ab039862ce",
+        credential: "Pw7DuK8B83mLPyvi"
+      }
+    ];
+
+    let lobbyMode = "host"; // "host" or "guest"
+    let isHost = false;
+    let roomLocked = false;
+    let hostPin = "";
 
     let sbClient = null;
     let channel = null;
@@ -173,61 +251,133 @@
     let lastNormX = null;
     let lastNormY = null;
 
+    function setLobbyMode(mode) {
+      lobbyMode = mode;
+      const hostBtn = document.getElementById("modeHostBtn");
+      const guestBtn = document.getElementById("modeGuestBtn");
+      const pinBox = document.getElementById("hostPinBox");
+      const randomBtn = document.getElementById("randomBtn");
+      const enterBtn = document.getElementById("enterBtn");
+
+      if (mode === "host") {
+        hostBtn.className = "rounded-lg bg-emerald-600 py-2 text-xs font-semibold";
+        guestBtn.className = "rounded-lg text-slate-300 hover:text-white py-2 text-xs font-semibold";
+        pinBox.classList.remove("hidden");
+        randomBtn.classList.remove("hidden");
+        enterBtn.textContent = "Create & Enter as Host";
+      } else {
+        guestBtn.className = "rounded-lg bg-indigo-600 py-2 text-xs font-semibold";
+        hostBtn.className = "rounded-lg text-slate-300 hover:text-white py-2 text-xs font-semibold";
+        pinBox.classList.add("hidden");
+        randomBtn.classList.add("hidden");
+        enterBtn.textContent = "Join Room as Guest";
+      }
+    }
+
+    function setPeerDebug(msg) {
+      const el = document.getElementById("peerDebugText");
+      if (el) el.textContent = msg;
+    }
+
     function randomRoom() {
       document.getElementById("roomInput").value = "room-" + Math.random().toString(36).substring(2, 7);
     }
 
-    async function joinClassroom() {
+    function applyRoleUI() {
+      const badge = document.getElementById("roleBadge");
+      const hostDash = document.getElementById("hostDashboard");
+      const clearBtn = document.getElementById("clearBoardBtn");
+
+      if (isHost) {
+        badge.textContent = "HOST";
+        badge.className = "rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+        hostDash.classList.remove("hidden");
+        hostDash.classList.add("flex");
+        clearBtn.classList.remove("hidden");
+      } else {
+        badge.textContent = "GUEST";
+        badge.className = "rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40";
+        hostDash.classList.add("hidden");
+        hostDash.classList.remove("flex");
+        clearBtn.classList.add("hidden");
+      }
+    }
+
+    async function joinRoom() {
       const nameVal = document.getElementById("nameInput").value.trim();
       const roomVal = document.getElementById("roomInput").value.trim();
+      hostPin = document.getElementById("pinInput").value.trim();
 
       if (!nameVal || !roomVal) {
         alert("Please enter both your name and a room code.");
         return;
       }
 
+      isHost = lobbyMode === "host";
       myName = nameVal;
+
       document.getElementById("lobby").classList.add("hidden");
       document.getElementById("classroom").classList.remove("hidden");
       document.getElementById("classroom").classList.add("flex");
       document.getElementById("roomTitle").textContent = "Room: " + roomVal;
-      document.getElementById("localLabel").textContent = myName + " (You)";
+      document.getElementById("localLabel").textContent = `${myName} (${isHost ? "Host" : "You"})`;
 
+      applyRoleUI();
       initWhiteboard();
 
-      // 1. Turn on camera and microphone
-      localStream = await navigator.mediaDevices.getUserMedia({
-        video: true,
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user" },
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        });
+      } catch (camErr) {
+        setPeerDebug("Camera unavailable (" + camErr.name + "), trying mic only...");
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({
+            video: false,
+            audio: true
+          });
+        } catch (micErr) {
+          setPeerDebug("Media permission error: " + micErr.name);
+          localStream = new MediaStream();
         }
-      });
+      }
 
+      const hasCam = localStream.getVideoTracks().length > 0;
       const hasMic = localStream.getAudioTracks().length > 0;
-      document.getElementById("localVideo").srcObject = localStream;
+      const localVid = document.getElementById("localVideo");
+      localVid.srcObject = localStream;
+      localVid.play().catch(() => {});
 
-      // 2. Connect Supabase
       sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-      // 3. Start PeerJS for video/audio
       peer = new Peer({
-        config: {
-          iceServers: [
-            { urls: "stun:stun.l.google.com:19302" },
-            { urls: "stun:stun1.l.google.com:19302" }
-          ]
-        }
+        config: { iceServers }
+      });
+
+      peer.on("error", (err) => {
+        setPeerDebug("Peer error: " + (err.type || err.message || err));
+      });
+
+      peer.on("disconnected", () => {
+        setPeerDebug("Peer disconnected—reconnecting...");
+        peer.reconnect();
       });
 
       peer.on("call", (call) => {
-        call.answer(localStream);
-        calls[call.peer] = call;
         const callerName = call.metadata?.name || peerNames[call.peer] || "Participant";
         peerNames[call.peer] = callerName;
+        setPeerDebug("Incoming call from " + callerName + "...");
+
+        call.answer(localStream);
+        calls[call.peer] = call;
 
         call.on("stream", (remoteStream) => {
+          setPeerDebug("Receiving stream from " + callerName);
           addOrUpdateVideo(call.peer, remoteStream, callerName);
         });
         call.on("close", () => removeVideo(call.peer));
@@ -235,9 +385,9 @@
 
       peer.on("open", (id) => {
         myPeerId = id;
-        document.getElementById("statusText").textContent = hasMic
-          ? "Connected (Mic Ready)"
-          : "Connected (No Mic Detected)";
+        document.getElementById("statusText").textContent =
+          `Connected (${hasCam ? "Cam OK" : "No Cam"}, ${hasMic ? "Mic OK" : "No Mic"})`;
+        setPeerDebug(isHost ? "Room ready. Waiting for guests..." : "Connected to room.");
 
         channel = sbClient.channel("live-class-" + roomVal, {
           config: { presence: { key: id } }
@@ -246,12 +396,30 @@
         channel.on("presence", { event: "join" }, ({ key, newPresences }) => {
           if (key === id) return;
           const person = newPresences[0];
-          const personName = person?.name || "Participant";
+          const personName = person?.name || "Guest";
           peerNames[key] = personName;
 
+          if (isHost && roomLocked && person?.role !== "host") {
+            channel.send({
+              type: "broadcast",
+              event: "roomLockedNotice",
+              payload: { targetPeerId: key }
+            });
+          }
+
+          if (isHost) {
+            channel.send({
+              type: "broadcast",
+              event: "lockState",
+              payload: { locked: roomLocked }
+            });
+          }
+
+          setPeerDebug("Calling " + personName + "...");
           const call = peer.call(key, localStream, { metadata: { name: myName } });
           calls[key] = call;
           call.on("stream", (remoteStream) => {
+            setPeerDebug("Connected with " + personName);
             addOrUpdateVideo(key, remoteStream, personName);
           });
           updateCount();
@@ -264,6 +432,29 @@
           }
           removeVideo(key);
           updateCount();
+        });
+
+        channel.on("broadcast", { event: "hostMuteAll" }, () => {
+          if (isHost) return;
+          const track = localStream?.getAudioTracks()[0];
+          if (track && track.enabled) {
+            track.enabled = false;
+            document.getElementById("micBtn").textContent = "Mic: Muted";
+          }
+          document.getElementById("guestNotice").classList.remove("hidden");
+        });
+
+        channel.on("broadcast", { event: "lockState" }, ({ payload }) => {
+          if (!isHost) {
+            roomLocked = Boolean(payload?.locked);
+          }
+        });
+
+        channel.on("broadcast", { event: "roomLockedNotice" }, ({ payload }) => {
+          if (!isHost && payload?.targetPeerId === myPeerId) {
+            alert("The Host has locked this room.");
+            location.reload();
+          }
         });
 
         channel.on("broadcast", { event: "chat" }, ({ payload }) => {
@@ -284,10 +475,39 @@
 
         channel.subscribe(async (status) => {
           if (status === "SUBSCRIBED") {
-            await channel.track({ peerId: id, name: myName });
+            await channel.track({
+              peerId: id,
+              name: myName,
+              role: isHost ? "host" : "guest"
+            });
             updateCount();
           }
         });
+      });
+    }
+
+    // ==================== HOST-ONLY CONTROLS ====================
+    function hostMuteAll() {
+      if (!isHost) return;
+      document.querySelectorAll("[data-peer-tile] video").forEach((vidEl) => {
+        vidEl.muted = true;
+      });
+      channel?.send({
+        type: "broadcast",
+        event: "hostMuteAll",
+        payload: { by: myName }
+      });
+      setPeerDebug("Muted all guests.");
+    }
+
+    function toggleLockRoom() {
+      if (!isHost) return;
+      roomLocked = !roomLocked;
+      document.getElementById("lockRoomBtn").textContent = roomLocked ? "Room: Locked" : "Room: Open";
+      channel?.send({
+        type: "broadcast",
+        event: "lockState",
+        payload: { locked: roomLocked }
       });
     }
 
@@ -308,7 +528,6 @@
       const rect = canvas.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return;
 
-      // Save current drawing before resizing
       const tempCanvas = document.createElement("canvas");
       tempCanvas.width = canvas.width;
       tempCanvas.height = canvas.height;
@@ -416,6 +635,7 @@
     }
 
     function clearBoard(broadcastIt) {
+      if (broadcastIt && !isHost) return;
       if (!ctx || !canvas) return;
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -472,7 +692,7 @@
       updateCount();
     }
 
-    function enableAllAudio() {
+    function unmuteIncomingAudio() {
       document.querySelectorAll("[data-peer-tile] video").forEach((vidEl) => {
         vidEl.muted = false;
         vidEl.volume = 1.0;
@@ -481,7 +701,7 @@
         }
         vidEl.play().catch(() => {});
       });
-      document.getElementById("soundFixBtn").textContent = "Voices Enabled ✓";
+      document.getElementById("unmuteAudioBtn").textContent = "Audio Unmuted ✓";
     }
 
     function removeVideo(peerId) {
@@ -495,6 +715,9 @@
       if (!track) return;
       track.enabled = !track.enabled;
       document.getElementById("micBtn").textContent = track.enabled ? "Mic: On" : "Mic: Muted";
+      if (track.enabled) {
+        document.getElementById("guestNotice").classList.add("hidden");
+      }
     }
 
     function toggleCam() {
