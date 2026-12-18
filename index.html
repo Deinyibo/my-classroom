@@ -346,3 +346,616 @@
     }
   </style>
 </head>
+<body class="bg-slate-950 text-white min-h-screen flex flex-col select-none sm:select-auto">
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- LOBBY SCREEN -->
+  <div id="lobby" class="flex-1 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <div>
+          <h1 class="text-2xl font-bold tracking-tight">My Classroom</h1>
+          <p class="text-xs text-slate-400 mt-0.5">Live room for Admin, Subject Teachers (Co-Host) & Guests.</p>
+        </div>
+        <span class="rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] font-semibold">
+          LIVE
+        </span>
+      </div>
+
+      <!-- 3-Role Switcher -->
+      <div class="grid grid-cols-3 gap-1.5 bg-slate-800 p-1 rounded-xl">
+        <button id="modeGuestBtn" type="button" onclick="setLobbyMode('guest')"
+          class="rounded-lg bg-indigo-600 py-2 text-[11px] font-semibold">
+          Guest
+        </button>
+        <button id="modeTeacherBtn" type="button" onclick="setLobbyMode('teacher')"
+          class="rounded-lg text-slate-300 hover:text-white py-2 text-[11px] font-semibold">
+          Teacher
+        </button>
+        <button id="modeAdminBtn" type="button" onclick="setLobbyMode('admin')"
+          class="rounded-lg text-slate-300 hover:text-white py-2 text-[11px] font-semibold">
+          Admin
+        </button>
+      </div>
+
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Your Name</label>
+        <input id="nameInput" type="text" placeholder="e.g. Alex"
+          class="w-full rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+      </div>
+
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Subject / Classroom Name (Free Text)</label>
+        <input id="subjectInput" type="text" placeholder="e.g. Mathematics, Physics, Civic Ed..."
+          class="w-full rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+      </div>
+
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Room Code</label>
+        <div class="flex gap-2">
+          <input id="roomInput" type="text" placeholder="e.g. math-ss2"
+            class="flex-1 rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+          <button id="randomBtn" type="button" onclick="randomRoom()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2 text-xs">
+            Random
+          </button>
+        </div>
+      </div>
+
+      <div id="rolePasscodeBox" class="hidden">
+        <label id="rolePasscodeLabel" class="block text-xs text-slate-400 mb-1">Passcode</label>
+        <input id="pinInput" type="password" placeholder="Enter your passcode"
+          class="w-full rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+        <p id="rolePasscodeHint" class="text-[11px] text-slate-500 mt-1">
+          Verified against Supabase RPC so no passcode is exposed in this page.
+        </p>
+      </div>
+
+      <!-- Pre-Entry Consent / Rules Gate -->
+      <div id="consentBox" class="rounded-xl bg-slate-800/80 border border-slate-700 p-3 space-y-2">
+        <p class="text-xs text-slate-300 leading-relaxed">
+          By entering this live classroom, you agree to respectful participation and camera/mic sharing during session activity. Do you agree?
+        </p>
+        <div class="flex items-center gap-2">
+          <button id="agreeYesBtn" type="button" onclick="setConsentChoice(true)"
+            class="flex-1 rounded-lg bg-slate-700 hover:bg-emerald-600 py-1.5 text-xs font-semibold transition-colors">
+            Yes, I Agree
+          </button>
+          <button id="agreeNoBtn" type="button" onclick="setConsentChoice(false)"
+            class="flex-1 rounded-lg bg-slate-700 hover:bg-rose-600 py-1.5 text-xs font-semibold transition-colors">
+            No, Decline
+          </button>
+        </div>
+        <p id="consentStatus" class="text-[11px] text-amber-300">
+          Please select "Yes, I Agree" before entering the room.
+        </p>
+      </div>
+
+      <button id="enterBtn" type="button" onclick="joinRoom()" disabled
+        class="w-full rounded-lg bg-indigo-600 hover:bg-indigo-500 py-2.5 font-semibold text-sm opacity-50 cursor-not-allowed">
+        Join Room as Guest
+      </button>
+
+      <button id="installAppBtn" type="button" onclick="installClassroomApp()"
+        class="hidden w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 py-2 font-semibold text-xs">
+        Install My Classroom App
+      </button>
+
+      <p class="text-[11px] text-center text-slate-500 pt-1">
+        Built by New Technologies
+      </p>
+    </div>
+  </div>
+
+  <!-- WAITING ROOM OVERLAY (Shown to guests when Waiting Room is enabled by Host) -->
+  <div id="waitingRoomOverlay" class="hidden fixed inset-0 z-[90] bg-slate-950/95 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-amber-500/40 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
+      <div class="mx-auto w-12 h-12 rounded-full bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-300 text-xl">⏳</div>
+      <h2 class="text-lg font-bold text-white">Waiting Room</h2>
+      <p class="text-xs text-slate-300 leading-relaxed">
+        You have knocked to enter <strong id="waitingRoomName" class="text-emerald-300">this classroom</strong>. Please wait while the Teacher or Admin admits you.
+      </p>
+      <p class="text-[11px] text-slate-500">Your voice and camera stay off until you are admitted.</p>
+      <button type="button" onclick="location.reload()" class="rounded-lg bg-slate-800 hover:bg-slate-700 px-4 py-2 text-xs font-medium">
+        Leave Queue
+      </button>
+    </div>
+  </div>
+
+  <!-- ROOM SCREEN -->
+  <div id="classroom" class="hidden flex-1 flex-col md:flex-row h-screen overflow-hidden">
+    <!-- Left / Main Stage Area -->
+    <div class="flex-1 flex flex-col min-w-0 min-h-0">
+      <header class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 sm:px-5 py-3 bg-slate-950/90">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">My Classroom</span>
+            <h2 id="roomTitle" class="font-semibold text-sm sm:text-base truncate">Room</h2>
+            <span id="subjectBadge" class="hidden rounded-full bg-slate-800 border border-slate-700 text-slate-200 px-2.5 py-0.5 text-[11px]"></span>
+            <span id="roleBadge" class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+              GUEST
+            </span>
+            <span id="timerBadge" class="hidden rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-500/40 px-2.5 py-0.5 text-[11px] font-mono font-semibold">
+              00:00
+            </span>
+          </div>
+          <p id="statusText" class="text-xs text-slate-400">Connecting...</p>
+          <p id="peerDebugText" class="text-[11px] text-amber-300/90 truncate"></p>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+          <button type="button" onclick="openSharedNotesModal()"
+            class="rounded-full bg-indigo-600/25 hover:bg-indigo-600/40 text-indigo-200 border border-indigo-500/40 px-3 py-1 text-xs font-medium">
+            Pre-Class Notes
+          </button>
+          <button type="button" onclick="openAssignmentsModal()"
+            class="rounded-full bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border border-emerald-500/40 px-3 py-1 text-xs font-medium">
+            Assignments
+          </button>
+          <button type="button" onclick="openExamModal()"
+            class="rounded-full bg-rose-600/25 hover:bg-rose-600/40 text-rose-200 border border-rose-500/40 px-3 py-1 text-xs font-semibold">
+            Exams & Tests
+          </button>
+          <button type="button" onclick="openSchemeModal()"
+            class="rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 text-xs font-medium">
+            Scheme of Work
+          </button>
+          <button type="button" onclick="openHistoryModal()"
+            class="rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 text-xs font-medium">
+            History
+          </button>
+          <button id="copyInviteBtn" type="button" onclick="copyInviteLink()"
+            class="rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 text-xs font-medium">
+            Copy Invite Link
+          </button>
+          <button id="unmuteAudioBtn" type="button" onclick="unmuteIncomingAudio()"
+            class="rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold px-3.5 py-1 text-xs">
+            Unmute Audio
+          </button>
+          <span id="countBadge" class="rounded-full bg-slate-800 px-3 py-1 text-xs">1 / 6</span>
+        </div>
+      </header>
+
+      <!-- HOST / TEACHER / ADMIN DASHBOARD BAR -->
+      <div id="hostDashboard" class="hidden flex-wrap items-center justify-between gap-2 bg-emerald-950/40 border-b border-emerald-800/50 px-4 sm:px-5 py-2">
+        <span id="dashboardTitle" class="text-xs font-semibold text-emerald-300">Teacher Dashboard</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="openLessonPackModal()"
+            class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-xs font-semibold">
+            AI Lessons & Slides
+          </button>
+          <button id="adminRoomsBtn" type="button" onclick="openAdminModal()"
+            class="hidden rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 px-2.5 py-1 text-xs font-semibold">
+            All Classrooms
+          </button>
+          <button id="muteAllBtn" type="button" onclick="hostMuteAll()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Mute All Guests
+          </button>
+          <button type="button" onclick="openAttendanceModal()"
+            class="rounded-lg bg-cyan-600 hover:bg-cyan-500 px-2.5 py-1 text-xs font-semibold">
+            Attendance
+          </button>
+          <button type="button" onclick="openExamModal()"
+            class="rounded-lg bg-rose-600 hover:bg-rose-500 px-2.5 py-1 text-xs font-semibold">
+            Exam & Monitor
+          </button>
+          <button id="waitingRoomToggleBtn" type="button" onclick="toggleWaitingRoom()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Waiting Room: Off
+          </button>
+          <button id="lockRoomBtn" type="button" onclick="toggleLockRoom()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Room: Open
+          </button>
+          <button id="guestSharePermBtn" type="button" onclick="toggleGuestSharePermission()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Guest Share: Allowed
+          </button>
+          <button id="guestBoardPermBtn" type="button" onclick="toggleGuestBoardPermission()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Guest Board: Allowed
+          </button>
+          <button type="button" onclick="togglePollCreator()"
+            class="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1 text-xs font-semibold">
+            Quick Poll
+          </button>
+          <div class="flex items-center gap-1 bg-slate-800 border border-slate-700 rounded-lg px-2 py-0.5">
+            <span class="text-[11px] text-slate-400">Timer:</span>
+            <button type="button" onclick="startClassTimer(180)" class="text-[11px] hover:text-emerald-300 px-1">3m</button>
+            <button type="button" onclick="startClassTimer(300)" class="text-[11px] hover:text-emerald-300 px-1">5m</button>
+            <button type="button" onclick="stopClassTimer()" class="text-[11px] text-rose-300 hover:text-rose-200 px-1">Stop</button>
+          </div>
+          <button type="button" onclick="lowerAllHands()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Lower Hands
+          </button>
+        </div>
+      </div>
+
+      <!-- HOST WAITING ROOM ADMISSION QUEUE -->
+      <div id="waitingQueueBar" class="hidden flex-wrap items-center justify-between gap-2 bg-amber-950/50 border-b border-amber-700/50 px-4 sm:px-5 py-2">
+        <span class="text-xs font-semibold text-amber-300">Waiting to Enter:</span>
+        <div id="waitingQueueList" class="flex flex-wrap items-center gap-2"></div>
+      </div>
+
+      <!-- HOST QUICK POLL BUILDER -->
+      <div id="pollCreatorBox" class="hidden bg-indigo-950/40 border-b border-indigo-800/50 px-4 sm:px-5 py-2.5 space-y-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="pollQuestionInput" type="text" placeholder="Ask a quick check question (e.g. Ready to continue?)"
+            class="flex-1 min-w-[200px] rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs outline-none focus:ring-1 focus:ring-indigo-400" />
+          <input id="pollOptionsInput" type="text" value="Yes, No, Need Help" placeholder="Options separated by commas"
+            class="flex-1 min-w-[180px] rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs outline-none focus:ring-1 focus:ring-indigo-400" />
+          <button type="button" onclick="launchPoll()"
+            class="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-xs font-semibold">
+            Launch Poll
+          </button>
+          <button type="button" onclick="closePoll()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 text-xs">
+            End Poll
+          </button>
+        </div>
+      </div>
+
+      <!-- ACTIVE CLASS POLL CARD -->
+      <div id="activePollCard" class="hidden bg-slate-900 border-b border-indigo-500/40 px-4 sm:px-5 py-2.5">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div>
+            <span class="text-[10px] uppercase tracking-wider font-bold text-indigo-400">Live Check</span>
+            <h3 id="pollTitleText" class="text-xs sm:text-sm font-semibold text-white"></h3>
+          </div>
+          <span id="pollTotalVotes" class="text-[11px] text-slate-400">0 votes</span>
+        </div>
+        <div id="pollChoicesList" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- Guest Notice Banner -->
+      <div id="guestNotice" class="hidden bg-amber-500/15 border-b border-amber-500/30 px-5 py-1.5 text-xs text-amber-200">
+        The Host muted all guest mics. Click "Mic: Muted" below if you need to speak.
+      </div>
+
+      <!-- FEATURED STAGE (Screen share / Pinned tile) -->
+      <div id="featuredStage" class="hidden bg-slate-900/90 border-b border-slate-800 px-4 pt-3 pb-1 shrink-0">
+        <div class="flex items-center justify-between mb-1.5">
+          <span id="featuredLabel" class="text-xs font-semibold text-indigo-300">Featured Stage</span>
+          <button id="clearPinBtn" type="button" onclick="clearSpotlight()"
+            class="hidden text-[11px] bg-slate-800 hover:bg-slate-700 px-2.5 py-0.5 rounded">
+            Unpin
+          </button>
+        </div>
+        <div id="featuredContainer" class="relative bg-black rounded-xl overflow-hidden border border-indigo-500/40 h-52 sm:h-64 flex items-center justify-center"></div>
+      </div>
+
+      <!-- VIEW 1: VIDEO GRID -->
+      <div id="videoGrid" class="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-4 overflow-y-auto min-h-0">
+        <div id="tile-local" class="relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden min-h-[190px] transition-all">
+          <video id="localVideo" autoplay muted playsinline class="w-full h-full object-cover transition-transform duration-200"></video>
+          <div class="absolute top-2 right-2 flex items-center gap-1.5">
+            <span id="speaking-local" class="hidden rounded bg-emerald-500 text-slate-950 font-bold px-2 py-0.5 text-[10px]">
+              Speaking
+            </span>
+            <button type="button" onclick="toggleSpotlight('local')"
+              class="rounded bg-black/65 hover:bg-black/85 px-2 py-0.5 text-[10px] text-slate-200">
+              Pin
+            </button>
+          </div>
+          <div id="localLabel" class="absolute bottom-2 left-2 bg-black/75 px-2.5 py-1 rounded text-xs">
+            You
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW 2: SHARED WHITEBOARD -->
+      <div id="whiteboardArea" class="hidden flex-1 flex-col bg-slate-900 p-3 gap-2 min-h-0">
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-800 rounded-xl px-3 py-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="penBtn" type="button" onclick="setTool('pen')"
+              class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold">
+              Pen
+            </button>
+            <button id="eraserBtn" type="button" onclick="setTool('eraser')"
+              class="rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs">
+              Eraser
+            </button>
+            <label class="flex items-center gap-1.5 text-xs text-slate-300 ml-1">
+              Color:
+              <input id="colorPicker" type="color" value="#34d399"
+                class="h-6 w-8 cursor-pointer rounded border-0 bg-transparent" />
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-slate-300 ml-1">
+              Size:
+              <input id="sizePicker" type="range" min="2" max="24" value="4" class="w-20" />
+            </label>
+            <span id="boardLockBadge" class="hidden text-[11px] text-amber-300 ml-2">
+              (Host locked guest drawing — view only)
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="saveBoardSnapshot()"
+              class="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-xs font-semibold">
+              Save Snapshot
+            </button>
+            <button type="button" onclick="downloadBoardImage()"
+              class="rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs font-medium">
+              Save PNG
+            </button>
+            <button id="clearBoardBtn" type="button" onclick="clearBoard(true)"
+              class="hidden rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1.5 text-xs font-semibold">
+              Clear Board
+            </button>
+          </div>
+        </div>
+
+        <div class="relative flex-1 bg-white rounded-xl overflow-hidden border border-slate-700 min-h-0">
+          <canvas id="boardCanvas" class="w-full h-full block touch-none cursor-crosshair"></canvas>
+        </div>
+      </div>
+
+      <!-- VIEW 3: LIVE SYNCED SLIDES STAGE -->
+      <div id="slidesStageArea" class="hidden flex-1 flex-col bg-slate-950 p-4 gap-3 min-h-0">
+        <div class="flex items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-xl px-4 py-2">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-amber-400">Live Slides</span>
+            <span id="slideCounterBadge" class="text-xs text-slate-300">Slide 1 / 1</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="prevSlideBtn" type="button" onclick="changeSlide(-1)"
+              class="hidden rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs font-semibold">
+              Previous
+            </button>
+            <button id="nextSlideBtn" type="button" onclick="changeSlide(1)"
+              class="hidden rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-xs font-semibold">
+              Next
+            </button>
+            <button id="closeSlidesBtn" type="button" onclick="closeSlidesStage(true)"
+              class="hidden rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-semibold">
+              End Slides
+            </button>
+          </div>
+        </div>
+
+        <div class="flex-1 flex flex-col justify-center bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 border border-indigo-500/30 rounded-2xl p-6 sm:p-10 overflow-y-auto shadow-2xl">
+          <h2 id="slideTitleText" class="text-2xl sm:text-4xl font-bold text-white mb-6">Slide Title</h2>
+          <ul id="slideBulletsList" class="space-y-3 text-base sm:text-xl text-slate-200 list-disc pl-6"></ul>
+        </div>
+      </div>
+
+      <!-- Student Live Attendance Strip (reflects non-deleted records) -->
+      <div id="studentAttendanceBar" class="hidden flex-wrap items-center justify-between gap-2 bg-slate-950/90 border-t border-cyan-500/30 px-4 py-1.5 text-[11px] shrink-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="font-semibold text-cyan-300">My Attendance:</span>
+          <span id="myAttendanceStatusBadge" class="rounded-full px-2 py-0.5 font-semibold bg-emerald-500/15 text-emerald-300">Present</span>
+          <span id="myAttendanceJoinedText" class="text-slate-400">Joined: —</span>
+        </div>
+        <span id="myAttendanceCountsText" class="text-slate-300">Present: 1 • Late: 0 • Excused: 0 • Absent: 0</span>
+      </div>
+
+      <!-- Bottom Controls -->
+      <footer class="flex flex-wrap items-center justify-center gap-2 border-t border-slate-800 bg-slate-900 p-2.5 sm:p-3 shrink-0">
+        <button id="boardToggleBtn" type="button" onclick="toggleBoardView()"
+          class="rounded-lg bg-indigo-600 hover:bg-indigo-500 font-medium px-3.5 py-2 text-xs sm:text-sm">
+          Open Whiteboard
+        </button>
+        <button id="micBtn" type="button" onclick="toggleMic()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs sm:text-sm">
+          Mic: On
+        </button>
+        <button id="camBtn" type="button" onclick="toggleCam()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs sm:text-sm">
+          Camera: On
+        </button>
+        <button id="dataModeBtn" type="button" onclick="cycleDataMode()"
+          class="rounded-lg bg-emerald-700/80 hover:bg-emerald-600 border border-emerald-500/40 px-3.5 py-2 text-xs sm:text-sm font-medium"
+          title="Clear voice always preserved. Cycles: Data Saver (default) → Audio Only → HD">
+          Mode: Data Saver
+        </button>
+        <button id="flipCamBtn" type="button" onclick="flipCamera()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs sm:text-sm">
+          Flip Camera
+        </button>
+        <button id="zoomBtn" type="button" onclick="cycleZoom()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs sm:text-sm">
+          Zoom: 1x
+        </button>
+        <button id="shareBtn" type="button" onclick="toggleShare()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs sm:text-sm">
+          Share Screen
+        </button>
+        <button id="handBtn" type="button" onclick="toggleHand()"
+          class="rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-medium px-3.5 py-2 text-xs sm:text-sm">
+          Raise Hand
+        </button>
+        <button type="button" onclick="recoverConnection()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 text-xs sm:text-sm">
+          Reconnect
+        </button>
+        <button type="button" onclick="location.reload()"
+          class="rounded-lg bg-rose-600 hover:bg-rose-500 px-3.5 py-2 text-xs sm:text-sm font-medium">
+          Leave
+        </button>
+      </footer>
+    </div>
+
+    <!-- Right Sidebar: Raised Hands, Lesson Notes & Chat -->
+    <aside class="w-full md:w-80 border-t md:border-t-0 md:border-l border-slate-800 bg-slate-900 flex flex-col h-72 md:h-auto shrink-0">
+      <div id="handsQueueBox" class="hidden border-b border-slate-800 bg-amber-500/10 px-4 py-2">
+        <div class="text-[11px] font-semibold text-amber-300 mb-1">Raised Hands</div>
+        <div id="handsQueueList" class="flex flex-wrap gap-1.5 text-xs"></div>
+      </div>
+
+      <div class="border-b border-slate-800 px-4 py-2.5 bg-slate-900/70">
+        <div class="flex items-center justify-between mb-1">
+          <span class="text-xs font-semibold text-slate-300">Lesson Notes</span>
+          <span class="text-[10px] text-slate-500">Local</span>
+        </div>
+        <textarea id="lessonNotesInput" rows="2" placeholder="Jot down key points, prompts, or reminders..."
+          class="w-full rounded-lg bg-slate-800/90 px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:ring-1 focus:ring-emerald-500 resize-none"></textarea>
+      </div>
+
+      <div class="border-b border-slate-800 px-4 py-2.5 font-semibold text-sm flex items-center justify-between">
+        <span>Classroom Chat</span>
+        <span class="text-[11px] font-normal text-slate-400">Live</span>
+      </div>
+      <div id="chatBox" class="flex-1 overflow-y-auto p-3 space-y-2 text-sm"></div>
+
+      <!-- Quick Smileys Strip -->
+      <div id="smileyBar" class="flex items-center justify-between gap-1 border-t border-slate-800 bg-slate-900/80 px-2.5 py-1.5 overflow-x-auto"></div>
+
+      <form onsubmit="sendChat(event)" class="flex gap-2 border-t border-slate-800 p-3">
+        <input id="chatInput" type="text" placeholder="Type a message..."
+          class="flex-1 rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-emerald-500" />
+        <button type="submit" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-sm font-medium">
+          Send
+        </button>
+      </form>
+    </aside>
+  </div>
+
+  <!-- MODAL 1: SCHEME OF WORK (Constant per subject; Teacher/Admin edits, Guest read-only) -->
+  <div id="schemeModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl max-h-[85vh] flex flex-col bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-white">Scheme of Work</h3>
+          <p id="schemeSubtitle" class="text-[11px] text-slate-400">Constant syllabus for this classroom.</p>
+        </div>
+        <button type="button" onclick="closeSchemeModal()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs">
+          Close
+        </button>
+      </div>
+
+      <!-- Progress Bar -->
+      <div class="px-5 py-2.5 bg-slate-950/60 border-b border-slate-800">
+        <div class="flex justify-between text-[11px] text-slate-300 mb-1">
+          <span>Class Progress</span>
+          <span id="schemeProgressText">0 / 0 completed (0%)</span>
+        </div>
+        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+          <div id="schemeProgressBar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Host-Only Add Form -->
+      <div id="schemeAddForm" class="hidden p-4 border-b border-slate-800 flex flex-wrap gap-2">
+        <input id="schemeWeekInput" type="number" min="1" placeholder="Wk" value="1"
+          class="w-16 rounded-lg bg-slate-800 px-2.5 py-2 text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
+        <input id="schemeTopicInput" type="text" placeholder="Add topic / lesson to scheme of work..."
+          class="flex-1 min-w-[180px] rounded-lg bg-slate-800 px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
+        <button type="button" onclick="addSchemeItem()"
+          class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-xs font-semibold">
+          Add Lesson
+        </button>
+      </div>
+
+      <div id="schemeList" class="flex-1 overflow-y-auto p-4 space-y-2 text-xs sm:text-sm"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: HOST / ADMIN AI LESSON PACK, SAVED LIBRARY & SLIDES -->
+  <div id="lessonPackModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="w-full max-w-4xl max-h-[90vh] flex flex-col bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-emerald-300">Teaching Pack, Saved Library & Slides</h3>
+          <p class="text-[11px] text-slate-400">Private to Teacher/Admin — type any subject freely, save permanently, or generate fresh lessons.</p>
+        </div>
+        <button type="button" onclick="closeLessonPackModal()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs">
+          Close
+        </button>
+      </div>
+
+      <!-- Generate Controls -->
+      <div class="p-4 border-b border-slate-800 grid grid-cols-1 sm:grid-cols-4 gap-2">
+        <input id="lessonSubjectInput" type="text" placeholder="Subject (e.g. Biology, Math...)"
+          class="rounded-lg bg-slate-800 px-3 py-2 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+        <input id="lessonTopicInput" type="text" placeholder="Topic (e.g. Photosynthesis)"
+          class="sm:col-span-2 rounded-lg bg-slate-800 px-3 py-2 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+        <button id="generatePackBtn" type="button" onclick="generateLessonPack()"
+          class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-xs sm:text-sm font-semibold">
+          Generate Pack
+        </button>
+      </div>
+
+      <!-- Saved Lessons Strip -->
+      <div class="px-4 py-2.5 border-b border-slate-800 bg-slate-950/60">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[11px] font-semibold text-slate-300">Saved Lessons Library</span>
+          <button type="button" onclick="loadSavedLessons()" class="text-[11px] text-emerald-400 hover:underline">
+            Refresh List
+          </button>
+        </div>
+        <div id="savedLessonsList" class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto text-xs">
+          <span class="text-slate-500 text-[11px]">Type a subject and click Refresh List to view saved lessons.</span>
+        </div>
+      </div>
+
+      <div id="lessonPackContent" class="flex-1 overflow-y-auto p-5 space-y-5 text-xs sm:text-sm text-slate-200">
+        <p class="text-slate-400">Select a saved lesson above or enter a subject & topic to generate notes, objectives, objective & theory questions, graded past questions, and presentation slides.</p>
+      </div>
+
+      <div id="lessonPackActions" class="hidden flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-t border-slate-800 bg-slate-950/70">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="saveLessonToLibrary()"
+            class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold">
+            Save Permanently
+          </button>
+          <button type="button" onclick="publishPreClassNotes()"
+            class="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3.5 py-1.5 text-xs font-semibold">
+            Share Notes Ahead (No Answers)
+          </button>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="startPresentingSlides()"
+            class="rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 px-3.5 py-1.5 text-xs font-semibold">
+            Present Slides Live
+          </button>
+          <button type="button" onclick="shareLessonNotesToChat()"
+            class="rounded-lg bg-slate-700 hover:bg-slate-600 px-3.5 py-1.5 text-xs font-semibold">
+            Send Notes to Chat
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: PRE-CLASS SHARED NOTES (Readable by Students/Guests ahead of time) -->
+  <div id="sharedNotesModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl max-h-[85vh] flex flex-col bg-slate-900 border border-indigo-500/40 rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-indigo-300">Pre-Class Shared Lesson Notes</h3>
+          <p class="text-[11px] text-slate-400">Notes distributed ahead of time for preparation (answer keys stay private).</p>
+        </div>
+        <button type="button" onclick="closeSharedNotesModal()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs">
+          Close
+        </button>
+      </div>
+      <div id="sharedNotesList" class="flex-1 overflow-y-auto p-4 space-y-3 text-xs sm:text-sm text-slate-200">
+        <p class="text-slate-400">No pre-class notes shared yet.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: ADMIN ALL CLASSROOMS DIRECTORY -->
+  <div id="adminModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl max-h-[82vh] flex flex-col bg-slate-900 border border-amber-500/40 rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-amber-300">Admin Oversight — All Classrooms</h3>
+          <p class="text-[11px] text-slate-400">Inspect any subject classroom or enter it with full Admin access.</p>
+        </div>
+        <button type="button" onclick="closeAdminModal()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs">
+          Close
+        </button>
+      </div>
+      <div id="adminRoomsList" class="flex-1 overflow-y-auto p-4 space-y-2 text-xs sm:text-sm">
+        <p class="text-slate-400">Loading classrooms...</p>
+      </div>
+    </div>
+  </div>
