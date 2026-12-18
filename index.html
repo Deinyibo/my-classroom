@@ -11,6 +11,13 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    .speaking-ring {
+      box-shadow: 0 0 0 2px #34d399, 0 0 18px rgba(52, 211, 153, 0.35);
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-white min-h-screen flex flex-col select-none sm:select-auto">
   <!-- MODAL 5: ATTENDANCE TRACKER (Host/Admin manages & exports CSV) -->
   <div id="attendanceModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
     <div class="w-full max-w-3xl max-h-[85vh] flex flex-col bg-slate-900 border border-cyan-500/40 rounded-2xl overflow-hidden shadow-2xl">
@@ -340,13 +347,7 @@
       if (btn) btn.classList.add("hidden");
     }
   </script>
-  <style>
-    .speaking-ring {
-      box-shadow: 0 0 0 2px #34d399, 0 0 18px rgba(52, 211, 153, 0.35);
-    }
-  </style>
-</head>
-<body class="bg-slate-950 text-white min-h-screen flex flex-col select-none sm:select-auto">
+
   <!-- TOAST NOTIFICATION CONTAINER -->
   <div id="toastContainer" class="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"></div>
 
@@ -405,11 +406,26 @@
 
       <div id="rolePasscodeBox" class="hidden">
         <label id="rolePasscodeLabel" class="block text-xs text-slate-400 mb-1">Passcode</label>
-        <input id="pinInput" type="password" placeholder="Enter your passcode"
-          class="w-full rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
-        <p id="rolePasscodeHint" class="text-[11px] text-slate-500 mt-1">
-          Verified against Supabase RPC so no passcode is exposed in this page.
-        </p>
+        <div class="relative flex items-center">
+          <input id="pinInput" type="password" placeholder="Enter your passcode"
+            class="w-full rounded-lg bg-slate-800 pl-3 pr-16 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+          <button id="togglePinBtn" type="button" onclick="togglePasscodeVisibility()"
+            class="absolute right-2 rounded px-2 py-1 text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-700/80">
+            Show
+          </button>
+        </div>
+        <div class="flex items-center justify-between gap-2 mt-1.5">
+          <p id="rolePasscodeHint" class="text-[11px] text-slate-500">
+            Verified via Supabase RPC.
+          </p>
+          <button type="button" onclick="toggleForgotPasscodeInfo()"
+            class="text-[11px] text-amber-400 hover:text-amber-300 hover:underline shrink-0">
+            Forgot Passcode?
+          </button>
+        </div>
+        <div id="forgotPasscodeNote" class="hidden mt-2 rounded-lg bg-amber-500/10 border border-amber-500/30 p-2.5 text-[11px] text-amber-200 leading-relaxed">
+          Passcodes are managed by the classroom Admin. Please contact your Admin to reset your Teacher passcode (they can reset it from the <strong>All Classrooms</strong> Admin Dashboard or Supabase SQL Editor).
+        </div>
       </div>
 
       <!-- Pre-Entry Consent / Rules Gate -->
@@ -838,6 +854,9 @@
         </div>
       </div>
 
+      <!-- Subject Filter Tabs -->
+      <div id="schemeSubjectTabs" class="px-5 py-2 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center gap-1.5 text-[11px]"></div>
+
       <!-- Host-Only Add Form -->
       <div id="schemeAddForm" class="hidden p-4 border-b border-slate-800 flex flex-wrap gap-2">
         <input id="schemeWeekInput" type="number" min="1" placeholder="Wk" value="1"
@@ -956,6 +975,27 @@
           Close
         </button>
       </div>
+      <!-- Admin-Only Reset Teacher Passcode -->
+      <div class="p-4 border-b border-slate-800 bg-slate-950/60 space-y-2">
+        <h4 class="text-xs font-semibold text-amber-300">Reset Teacher Passcode</h4>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <input id="adminResetRoomInput" type="text" placeholder="Room code (e.g. math-ss2)"
+            class="rounded-lg bg-slate-800 px-3 py-1.5 text-xs outline-none focus:ring-1 focus:ring-amber-500" />
+          <div class="relative flex items-center">
+            <input id="adminResetPassInput" type="password" placeholder="New teacher passcode"
+              class="w-full rounded-lg bg-slate-800 pl-3 pr-14 py-1.5 text-xs outline-none focus:ring-1 focus:ring-amber-500" />
+            <button id="toggleAdminResetPinBtn" type="button" onclick="toggleAdminResetPinVisibility()"
+              class="absolute right-1.5 rounded px-1.5 py-0.5 text-[10px] text-slate-300 hover:text-white hover:bg-slate-700">
+              Show
+            </button>
+          </div>
+          <button type="button" onclick="adminResetTeacherPasscode()"
+            class="rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 px-3 py-1.5 text-xs font-semibold">
+            Reset Passcode
+          </button>
+        </div>
+        <p class="text-[10px] text-slate-400">Uses your verified Admin passcode for this room to update the Teacher passcode server-side.</p>
+      </div>
       <div id="adminRoomsList" class="flex-1 overflow-y-auto p-4 space-y-2 text-xs sm:text-sm">
         <p class="text-slate-400">Loading classrooms...</p>
       </div>
@@ -996,6 +1036,7 @@
     let lobbyMode = "guest"; // 'guest' | 'teacher' | 'admin'
     let userRole = "guest";  // verified role in room
     let isHost = false;      // true for teacher (of this room) or admin
+    let sessionPasscode = ""; // kept in memory only for server-side RPC writes
     let userAgreedToEntry = false;
 
     let roomLocked = false;
@@ -1004,28 +1045,25 @@
     let allowGuestShare = true;
     let allowGuestBoard = true;
 
-    // Data Mode: 'data_saver' (DEFAULT) | 'audio_only' | 'hd'
     let dataMode = "data_saver";
 
-    // Attendance, Waiting Room, Assignments, History state
-    const attendanceMap = {};        // peerId -> { id, name, role, joinedAt, leftAt, status }
-    const waitingQueue = {};         // peerId -> { id, name, role, knockedAt }
-    let assignmentsList = [];        // [{ id, title, description, due_date, created_by, submissions: [] }]
-    let chatHistoryLog = [];         // [{ sender, text, time }]
-    let boardSnapshots = [];         // [{ id, label, dataUrl, time }]
+    const attendanceMap = {};
+    const waitingQueue = {};
+    let assignmentsList = [];
+    let chatHistoryLog = [];
+    let boardSnapshots = [];
 
-    // Exam & Malpractice Check state
-    let examDraftQuestions = [];     // [{ id, question, options: [a,b,c,d], correctIndex }]
-    let activeExam = null;           // { id, title, durationMin, strikeLimit, requireFullscreen, shuffle, questions: [] }
-    let studentExamQuestions = [];   // shuffled copy for the taking student
-    let studentExamAnswers = {};     // qId -> chosenOptionIndex
+    let examDraftQuestions = [];
+    let activeExam = null;
+    let studentExamQuestions = [];
+    let studentExamAnswers = {};
     let studentExamInProgress = false;
     let studentStrikes = 0;
     let examTimerInterval = null;
     let examRemainingSec = 0;
     let examBaselineWidth = window.innerWidth;
-    let malpracticeLogs = [];        // [{ id, student, type, time, strikes }]
-    let examResults = [];            // [{ id, student, score, total, strikes, status, submittedAt }]
+    let malpracticeLogs = [];
+    let examResults = [];
     let currentRoomCode = "";
     let currentSubject = "";
 
@@ -1044,14 +1082,12 @@
     let spotlightTarget = null;
     let activeScreenSharer = null;
 
-    // Lesson Pack, Slides, Pre-Class Notes & Scheme state
     let generatedPack = null;
     let currentSlides = [];
     let currentSlideIndex = 0;
     let schemeItems = [];
     let sharedPreClassNotes = [];
 
-    // Timer & Poll state
     let timerInterval = null;
     let remainingSeconds = 0;
     let activePoll = null;
@@ -1102,6 +1138,29 @@
         enterBtn.disabled = true;
         enterBtn.classList.add("opacity-50", "cursor-not-allowed");
       }
+    }
+
+    function togglePasscodeVisibility() {
+      const input = document.getElementById("pinInput");
+      const btn = document.getElementById("togglePinBtn");
+      if (!input || !btn) return;
+      const isHidden = input.type === "password";
+      input.type = isHidden ? "text" : "password";
+      btn.textContent = isHidden ? "Hide" : "Show";
+    }
+
+    function toggleAdminResetPinVisibility() {
+      const input = document.getElementById("adminResetPassInput");
+      const btn = document.getElementById("toggleAdminResetPinBtn");
+      if (!input || !btn) return;
+      const isHidden = input.type === "password";
+      input.type = isHidden ? "text" : "password";
+      btn.textContent = isHidden ? "Hide" : "Show";
+    }
+
+    function toggleForgotPasscodeInfo() {
+      const note = document.getElementById("forgotPasscodeNote");
+      if (note) note.classList.toggle("hidden");
     }
 
     function setLobbyMode(mode) {
@@ -1305,6 +1364,7 @@
       }
 
       isHost = userRole === "admin" || userRole === "teacher";
+      sessionPasscode = isHost ? passcodeVal : "";
       myName = nameVal;
       currentRoomCode = roomVal;
       currentSubject = subjectVal || roomVal;
@@ -1371,6 +1431,17 @@
 
       peer.on("open", (id) => {
         myPeerId = id;
+        if (attendanceMap["local"]) {
+          attendanceMap[id] = { ...attendanceMap["local"], id };
+          delete attendanceMap["local"];
+          renderAttendanceTable();
+        }
+        if (!isHost && waitingRoomEnabled) {
+          isAdmittedToRoom = false;
+          const wrName = document.getElementById("waitingRoomName");
+          if (wrName) wrName.textContent = currentSubject || currentRoomCode;
+          document.getElementById("waitingRoomOverlay")?.classList.remove("hidden");
+        }
         document.getElementById("statusText").textContent =
           `Connected (${hasCam ? "Cam OK" : "No Cam"}, ${hasMic ? "Mic OK" : "No Mic"})`;
         setPeerDebug(isHost ? "Classroom ready." : "Connected to classroom.");
@@ -1672,15 +1743,17 @@
     async function registerClassroomIfHost() {
       if (!isHost || !sbClient) return;
       try {
-        await sbClient.from("classrooms").upsert({
-          room_code: currentRoomCode,
-          subject: currentSubject,
-          teacher_name: myName
-        }, { onConflict: "room_code" });
+        const { error } = await sbClient.rpc("upsert_classroom_rpc", {
+          p_room_code: currentRoomCode,
+          p_role: userRole,
+          p_passcode: sessionPasscode,
+          p_subject: currentSubject,
+          p_teacher_name: myName
+        });
+        if (error) throw error;
       } catch (_) {}
     }
 
-    // ==================== PRE-CLASS SHARED NOTES ====================
     function openSharedNotesModal() {
       document.getElementById("sharedNotesModal").classList.remove("hidden");
       renderSharedNotesList();
@@ -1726,14 +1799,17 @@
       };
 
       try {
-        await sbClient.from("shared_notes").insert({
-          room_code: entry.room_code,
-          subject: entry.subject,
-          topic: entry.topic,
-          teacher_name: entry.teacher_name,
-          notes: entry.notes,
-          objectives: entry.objectives
+        const { error } = await sbClient.rpc("publish_shared_note_rpc", {
+          p_room_code: entry.room_code,
+          p_role: userRole,
+          p_passcode: sessionPasscode,
+          p_subject: entry.subject,
+          p_topic: entry.topic,
+          p_teacher_name: entry.teacher_name,
+          p_notes: entry.notes,
+          p_objectives: entry.objectives
         });
+        if (error) throw error;
       } catch (_) {}
 
       sharedPreClassNotes.unshift(entry);
@@ -1768,7 +1844,6 @@
         </div>`).join("");
     }
 
-    // ==================== SCHEME OF WORK ====================
     let activeSchemeSubject = "ALL";
 
     function setSchemeSubjectFilter(subject) {
@@ -1856,7 +1931,17 @@
       };
 
       try {
-        await sbClient.from("scheme_of_work").insert(newItem);
+        const { error } = await sbClient.rpc("save_scheme_item_rpc", {
+          p_room_code: newItem.room_code,
+          p_role: userRole,
+          p_passcode: sessionPasscode,
+          p_id: newItem.id,
+          p_subject: newItem.subject,
+          p_week_number: newItem.week_number,
+          p_topic: newItem.topic,
+          p_status: newItem.status
+        });
+        if (error) throw error;
       } catch (_) {}
 
       schemeItems.push(newItem);
@@ -1872,7 +1957,17 @@
       if (!item) return;
       item.status = item.status === "completed" ? "in_progress" : (item.status === "in_progress" ? "upcoming" : "completed");
       try {
-        await sbClient.from("scheme_of_work").update({ status: item.status }).eq("id", itemId);
+        const { error } = await sbClient.rpc("save_scheme_item_rpc", {
+          p_room_code: currentRoomCode,
+          p_role: userRole,
+          p_passcode: sessionPasscode,
+          p_id: item.id,
+          p_subject: item.subject || currentSubject,
+          p_week_number: item.week_number,
+          p_topic: item.topic,
+          p_status: item.status
+        });
+        if (error) throw error;
       } catch (_) {}
       persistSchemeLocalAndBroadcast();
       renderSchemeList();
@@ -1882,13 +1977,39 @@
       if (!isHost) return;
       schemeItems = schemeItems.filter((x) => x.id !== itemId);
       try {
-        await sbClient.from("scheme_of_work").delete().eq("id", itemId);
+        const { error } = await sbClient.rpc("delete_scheme_item_rpc", {
+          p_room_code: currentRoomCode,
+          p_role: userRole,
+          p_passcode: sessionPasscode,
+          p_id: itemId
+        });
+        if (error) throw error;
       } catch (_) {}
       persistSchemeLocalAndBroadcast();
       renderSchemeList();
     }
 
+    function renderSchemeSubjectTabs() {
+      const tabs = document.getElementById("schemeSubjectTabs");
+      if (!tabs) return;
+      const subjects = ["ALL"];
+      schemeItems.forEach((item) => {
+        const s = (item.subject || currentSubject || "General").trim();
+        if (s && !subjects.some((x) => x.toLowerCase() === s.toLowerCase())) {
+          subjects.push(s);
+        }
+      });
+      tabs.innerHTML = subjects.map((subj) => {
+        const active = (activeSchemeSubject || "ALL").toLowerCase() === subj.toLowerCase();
+        const cls = active
+          ? "rounded-full bg-emerald-600 text-white px-2.5 py-0.5 font-semibold"
+          : "rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-0.5";
+        return `<button type="button" onclick="setSchemeSubjectFilter('${subj.replace(/'/g, "\\'")}')" class="${cls}">${subj === "ALL" ? "All Subjects" : subj}</button>`;
+      }).join("");
+    }
+
     function renderSchemeList() {
+      renderSchemeSubjectTabs();
       const list = document.getElementById("schemeList");
       const progressText = document.getElementById("schemeProgressText");
       const progressBar = document.getElementById("schemeProgressBar");
@@ -1940,7 +2061,6 @@
       }).join("");
     }
 
-    // ==================== AI LESSON PACK, LIBRARY & SLIDES ====================
     function openLessonPackModal() {
       if (!isHost) return;
       document.getElementById("lessonPackModal").classList.remove("hidden");
@@ -1982,7 +2102,24 @@
           list.appendChild(btn);
         });
       } catch (e) {
-        list.innerHTML = `<span class="text-amber-300 text-[11px]">Create the saved_lessons table in Supabase to persist lessons permanently.</span>`;
+        const localRows = loadLocalSavedLessons(subj);
+        if (localRows.length > 0) {
+          list.innerHTML = "";
+          localRows.forEach((row) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "rounded-full bg-slate-800 hover:bg-emerald-700 border border-amber-500/40 px-3 py-1 text-[11px] text-amber-200";
+            btn.textContent = `${row.subject}: ${row.topic} (Local)`;
+            btn.onclick = () => {
+              generatedPack = { ...row.lesson_pack, topic: row.topic, subject: row.subject };
+              renderLessonPack(generatedPack);
+              document.getElementById("lessonPackActions").classList.remove("hidden");
+            };
+            list.appendChild(btn);
+          });
+        } else {
+          list.innerHTML = `<span class="text-amber-300 text-[11px]">Supabase <code>saved_lessons</code> table not found yet — run the SQL script to enable cloud saving.</span>`;
+        }
       }
     }
 
@@ -2022,20 +2159,55 @@
       }
     }
 
+    function getLocalSavedLessonsKey() {
+      return `saved_lessons_${currentRoomCode || "global"}`;
+    }
+
+    function saveLessonLocalFallback(row) {
+      try {
+        const existing = JSON.parse(localStorage.getItem(getLocalSavedLessonsKey()) || "[]");
+        existing.unshift(row);
+        localStorage.setItem(getLocalSavedLessonsKey(), JSON.stringify(existing.slice(0, 50)));
+      } catch (_) {}
+    }
+
+    function loadLocalSavedLessons(subjFilter = "") {
+      try {
+        const rows = JSON.parse(localStorage.getItem(getLocalSavedLessonsKey()) || "[]");
+        if (!subjFilter) return rows;
+        return rows.filter((r) => (r.subject || "").toLowerCase().includes(subjFilter));
+      } catch (_) {
+        return [];
+      }
+    }
+
     async function saveLessonToLibrary() {
       if (!isHost || !generatedPack || !sbClient) return;
+      const row = {
+        subject: generatedPack.subject || currentSubject,
+        topic: generatedPack.topic,
+        teacher_name: myName,
+        lesson_pack: generatedPack,
+        created_at: new Date().toISOString()
+      };
       try {
-        const { error } = await sbClient.from("saved_lessons").insert({
-          subject: generatedPack.subject || currentSubject,
-          topic: generatedPack.topic,
-          teacher_name: myName,
-          lesson_pack: generatedPack
+        const { error } = await sbClient.rpc("save_lesson_rpc", {
+          p_room_code: currentRoomCode,
+          p_role: userRole,
+          p_passcode: sessionPasscode,
+          p_subject: row.subject,
+          p_topic: row.topic,
+          p_teacher_name: row.teacher_name,
+          p_lesson_pack: row.lesson_pack
         });
         if (error) throw error;
-        alert("Lesson saved permanently to library!");
+        saveLessonLocalFallback(row);
+        showToast("Lesson saved permanently to library!", "emerald");
         loadSavedLessons();
       } catch (e) {
-        alert("Could not save to Supabase: " + (e.message || e));
+        saveLessonLocalFallback(row);
+        showToast("Saved locally. Verify Supabase RPC setup for cloud persistence.", "amber");
+        loadSavedLessons();
       }
     }
 
@@ -2178,9 +2350,32 @@ ${generatedPack.notes}`;
       closeLessonPackModal();
     }
 
-    // ==================== ADMIN ALL CLASSROOMS ====================
+    async function adminResetTeacherPasscode() {
+      if (userRole !== "admin" || !sbClient) return;
+      const roomCode = (document.getElementById("adminResetRoomInput")?.value || currentRoomCode).trim();
+      const newPass = (document.getElementById("adminResetPassInput")?.value || "").trim();
+      if (!roomCode || !newPass) {
+        showToast("Enter both room code and new teacher passcode.", "rose");
+        return;
+      }
+      try {
+        const { error } = await sbClient.rpc("admin_reset_teacher_passcode_rpc", {
+          p_room_code: roomCode,
+          p_admin_passcode: sessionPasscode,
+          p_new_teacher_passcode: newPass
+        });
+        if (error) throw error;
+        document.getElementById("adminResetPassInput").value = "";
+        showToast(`Teacher passcode reset for "${roomCode}".`, "emerald");
+      } catch (e) {
+        showToast("Reset failed: " + (e.message || "Run the admin_reset_teacher_passcode_rpc SQL first."), "rose");
+      }
+    }
+
     async function openAdminModal() {
       if (userRole !== "admin") return;
+      const resetRoomInput = document.getElementById("adminResetRoomInput");
+      if (resetRoomInput && !resetRoomInput.value) resetRoomInput.value = currentRoomCode;
       document.getElementById("adminModal").classList.remove("hidden");
       const list = document.getElementById("adminRoomsList");
       list.innerHTML = `<p class="text-slate-400">Loading classrooms...</p>`;
@@ -2218,7 +2413,6 @@ ${generatedPack.notes}`;
       window.open(url.toString(), "_blank");
     }
 
-    // ==================== TIMER & POLLS ====================
     function startClassTimer(seconds) {
       if (!isHost) return;
       runCountdownDisplay(seconds);
@@ -2310,7 +2504,6 @@ ${generatedPack.notes}`;
       unmuteIncomingAudio();
     }
 
-    // ==================== HOST CONTROLS ====================
     function hostMuteAll() {
       if (!isHost) return;
       document.querySelectorAll("[data-peer-tile] video").forEach((vidEl) => { vidEl.muted = true; });
@@ -2366,7 +2559,6 @@ ${generatedPack.notes}`;
       updateCount();
     }
 
-    // ==================== STAGE, SPEAKING & WHITEBOARD ====================
     function setFeaturedScreen(sharerId) { activeScreenSharer = sharerId; renderFeaturedStage(); }
     function toggleSpotlight(targetId) { spotlightTarget = spotlightTarget === targetId ? null : targetId; renderFeaturedStage(); }
     function clearSpotlight() { spotlightTarget = null; renderFeaturedStage(); }
@@ -2550,7 +2742,6 @@ ${generatedPack.notes}`;
       if (broadcastIt) channel?.send({ type: "broadcast", event: "clearBoard", payload: {} });
     }
 
-    // ==================== VIDEO, ZOOM, FLIP & AUDIO ====================
     function updateCount() {
       document.getElementById("countBadge").textContent = (document.querySelectorAll("[data-peer-tile]").length + 1) + " / 6";
     }
@@ -2811,7 +3002,6 @@ ${generatedPack.notes}`;
       if (isLocalClick) pill.classList.add("border-emerald-500/60", "text-emerald-200");
     }
 
-    // ==================== TOAST NOTIFICATIONS ====================
     function showToast(message, tone = "emerald") {
       const container = document.getElementById("toastContainer");
       if (!container) return;
@@ -2828,13 +3018,11 @@ ${generatedPack.notes}`;
       setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 300); }, 3200);
     }
 
-    // ==================== DATA SAVER (DEFAULT) / AUDIO ONLY / HD ====================
     function getVideoConstraintsForMode() {
       if (dataMode === "audio_only") return false;
       if (dataMode === "hd") {
         return { facingMode: { ideal: currentFacingMode }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
       }
-      // Default: data_saver — clear voice preserved, lightweight video
       return { facingMode: { ideal: currentFacingMode }, width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 18 } };
     }
 
@@ -2885,7 +3073,6 @@ ${generatedPack.notes}`;
       }
     }
 
-    // ==================== ATTENDANCE TRACKING & CSV EXPORT ====================
     function recordAttendanceJoin(id, name, role) {
       if (!id) return;
       const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -2895,13 +3082,12 @@ ${generatedPack.notes}`;
         attendanceMap[id].leftAt = "—";
       }
       if (sbClient && currentRoomCode) {
-        sbClient.from("attendance").insert({
-          room_code: currentRoomCode,
-          subject: currentSubject,
-          participant_name: name || "Guest",
-          role: role || "guest",
-          status: "Present",
-          joined_at: new Date().toISOString()
+        sbClient.rpc("log_attendance_rpc", {
+          p_room_code: currentRoomCode,
+          p_subject: currentSubject,
+          p_participant_name: name || "Guest",
+          p_role: role || "guest",
+          p_status: "Present"
         }).then(() => {}).catch(() => {});
       }
       renderAttendanceTable();
@@ -2982,11 +3168,11 @@ ${generatedPack.notes}`;
       if (!confirm(`Delete attendance record for ${entryName}?`)) return;
       delete attendanceMap[id];
       if (sbClient && currentRoomCode) {
-        sbClient.from("attendance")
-          .delete()
-          .eq("room_code", currentRoomCode)
-          .eq("participant_name", entryName)
-          .then(() => {}).catch(() => {});
+        sbClient.rpc("delete_attendance_rpc", {
+          p_room_code: currentRoomCode,
+          p_passcode: sessionPasscode,
+          p_participant_name: entryName
+        }).then(() => {}).catch(() => {});
       }
       renderAttendanceTable();
       channel?.send({
@@ -3044,7 +3230,6 @@ ${generatedPack.notes}`;
       showToast("Attendance exported as CSV.", "emerald");
     }
 
-    // ==================== WAITING ROOM / APPROVAL QUEUE ====================
     function toggleWaitingRoom() {
       if (!isHost) return;
       waitingRoomEnabled = !waitingRoomEnabled;
@@ -3075,7 +3260,6 @@ ${generatedPack.notes}`;
       channel?.send({ type: "broadcast", event: "waitingRoomDecision", payload: { targetPeerId, admitted } });
     }
 
-    // ==================== ASSIGNMENTS DROP-BOX ====================
     function openAssignmentsModal() {
       document.getElementById("assignmentsModal").classList.remove("hidden");
       renderAssignmentsList();
@@ -3156,7 +3340,6 @@ ${generatedPack.notes}`;
         </div>`).join("");
     }
 
-    // ==================== SESSION HISTORY (CHAT LOG & WHITEBOARD SNAPSHOTS) ====================
     function loadSessionHistory() {
       try {
         const c = localStorage.getItem(`chatlog_${currentRoomCode}`);
@@ -3224,7 +3407,6 @@ ${generatedPack.notes}`;
       link.click();
     }
 
-    // ==================== EXAM / TEST & MALPRACTICE CHECK ====================
     function openExamModal() {
       document.getElementById("examModal").classList.remove("hidden");
       const hostTabs = document.getElementById("examHostTabs");
