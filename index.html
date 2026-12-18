@@ -1337,3 +1337,407 @@
         try {
           localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
         } catch (micErr) {
+          setPeerDebug("Media permission error: " + micErr.name);
+          localStream = new MediaStream();
+        }
+      }
+
+      const hasCam = localStream.getVideoTracks().length > 0;
+      const hasMic = localStream.getAudioTracks().length > 0;
+      const localVid = document.getElementById("localVideo");
+      localVid.srcObject = localStream;
+      localVid.play().catch(() => {});
+      applyZoomToLocal();
+      startAudioMonitor("local", localStream, true);
+
+      peer = new Peer({ config: { iceServers } });
+      peer.on("error", (err) => setPeerDebug("Peer error: " + (err.type || err.message || err)));
+      peer.on("disconnected", () => {
+        setPeerDebug("Peer disconnected—reconnecting...");
+        peer.reconnect();
+      });
+
+      peer.on("call", (call) => {
+        const callerName = call.metadata?.name || peerNames[call.peer] || "Participant";
+        peerNames[call.peer] = callerName;
+        call.answer(localStream);
+        calls[call.peer] = call;
+        call.on("stream", (remoteStream) => addOrUpdateVideo(call.peer, remoteStream, callerName));
+        call.on("close", () => removeVideo(call.peer));
+      });
+
+      peer.on("open", (id) => {
+        myPeerId = id;
+        document.getElementById("statusText").textContent =
+          `Connected (${hasCam ? "Cam OK" : "No Cam"}, ${hasMic ? "Mic OK" : "No Mic"})`;
+        setPeerDebug(isHost ? "Classroom ready." : "Connected to classroom.");
+
+        channel = sbClient.channel("live-class-" + roomVal, {
+          config: { presence: { key: id } }
+        });
+
+        channel.on("presence", { event: "join" }, ({ key, newPresences }) => {
+          if (key === id) return;
+          const person = newPresences[0];
+          const personName = person?.name || "Guest";
+          peerNames[key] = personName;
+          recordAttendanceJoin(key, personName, person?.role || "guest");
+
+          if (isHost && roomLocked && person?.role === "guest") {
+            channel.send({ type: "broadcast", event: "roomLockedNotice", payload: { targetPeerId: key } });
+          }
+
+          if (isHost) {
+            channel.send({
+              type: "broadcast",
+              event: "roomSync",
+              payload: {
+                locked: roomLocked,
+                allowGuestShare,
+                allowGuestBoard,
+                strokes: strokeHistory.slice(-250),
+                poll: activePoll,
+                schemeItems,
+                sharedNotes: sharedPreClassNotes
+              }
+            });
+          }
+
+          const call = peer.call(key, localStream, { metadata: { name: myName } });
+          calls[key] = call;
+          call.on("stream", (remoteStream) => addOrUpdateVideo(key, remoteStream, personName));
+          updateCount();
+        });
+
+        channel.on("presence", { event: "leave" }, ({ key }) => {
+          if (calls[key]) { calls[key].close(); delete calls[key]; }
+          delete raisedHandsMap[key];
+          renderHandsQueue();
+          recordAttendanceLeave(key);
+          removeVideo(key);
+          if (spotlightTarget === key) clearSpotlight();
+          if (activeScreenSharer === key) setFeaturedScreen(null);
+          updateCount();
+        });
+
+        channel.on("broadcast", { event: "hostMuteAll" }, () => {
+          if (isHost) return;
+          const track = localStream?.getAudioTracks()[0];
+          if (track && track.enabled) {
+            track.enabled = false;
+            document.getElementById("micBtn").textContent = "Mic: Muted";
+          }
+          document.getElementById("guestNotice").classList.remove("hidden");
+        });
+
+        channel.on("broadcast", { event: "kickGuest" }, ({ payload }) => {
+          if (!isHost && payload?.targetPeerId === myPeerId) {
+            alert("You were removed from the classroom by the Host.");
+            location.reload();
+          }
+        });
+
+        channel.on("broadcast", { event: "roomSync" }, ({ payload }) => {
+          if (!payload) return;
+          if (!isHost) {
+            roomLocked = Boolean(payload.locked);
+            allowGuestShare = payload.allowGuestShare !== false;
+            allowGuestBoard = payload.allowGuestBoard !== false;
+            updatePermissionsUI();
+            if (Array.isArray(payload.strokes)) {
+              payload.strokes.forEach((s) => { strokeHistory.push(s); drawSegmentFromNorm(s); });
+            }
+            if (payload.poll) { activePoll = payload.poll; renderActivePoll(); }
+          }
+          if (Array.isArray(payload.schemeItems) && payload.schemeItems.length > 0 && schemeItems.length === 0) {
+            schemeItems = payload.schemeItems;
+            renderSchemeList();
+          }
+          if (Array.isArray(payload.sharedNotes) && payload.sharedNotes.length > 0) {
+            sharedPreClassNotes = payload.sharedNotes;
+            renderSharedNotesList();
+          }
+        });
+
+        channel.on("broadcast", { event: "preClassNotesSync" }, ({ payload }) => {
+          if (Array.isArray(payload?.notes)) {
+            sharedPreClassNotes = payload.notes;
+            renderSharedNotesList();
+          }
+        });
+
+        channel.on("broadcast", { event: "schemeUpdate" }, ({ payload }) => {
+          if (Array.isArray(payload?.items)) {
+            schemeItems = payload.items;
+            renderSchemeList();
+          }
+        });
+
+        channel.on("broadcast", { event: "slidesSync" }, ({ payload }) => {
+          if (!payload) return;
+          if (payload.active) {
+            currentSlides = payload.slides || [];
+            currentSlideIndex = payload.index || 0;
+            showSlidesStageUI();
+          } else {
+            closeSlidesStage(false);
+          }
+        });
+
+        channel.on("broadcast", { event: "permissionsUpdate" }, ({ payload }) => {
+          if (!isHost && payload) {
+            allowGuestShare = payload.allowGuestShare !== false;
+            allowGuestBoard = payload.allowGuestBoard !== false;
+            updatePermissionsUI();
+          }
+        });
+
+        channel.on("broadcast", { event: "roomLockedNotice" }, ({ payload }) => {
+          if (!isHost && payload?.targetPeerId === myPeerId) {
+            alert("The Host has locked this classroom.");
+            location.reload();
+          }
+        });
+
+        channel.on("broadcast", { event: "screenShareState" }, ({ payload }) => {
+          if (!payload) return;
+          if (payload.sharing) setFeaturedScreen(payload.peerId, payload.name);
+          else if (activeScreenSharer === payload.peerId) setFeaturedScreen(null);
+        });
+
+        channel.on("broadcast", { event: "timerSync" }, ({ payload }) => {
+          if (!payload) return;
+          if (payload.running) runCountdownDisplay(payload.seconds);
+          else stopClassTimer(false);
+        });
+
+        channel.on("broadcast", { event: "pollLaunch" }, ({ payload }) => {
+          if (!payload) return;
+          activePoll = payload; myPollVote = null; renderActivePoll();
+        });
+
+        channel.on("broadcast", { event: "pollVote" }, ({ payload }) => {
+          if (!activePoll || !payload) return;
+          activePoll.votesByPeer[payload.voterId] = payload.optionIndex;
+          renderActivePoll();
+        });
+
+        channel.on("broadcast", { event: "pollClose" }, () => {
+          activePoll = null; myPollVote = null;
+          document.getElementById("activePollCard").classList.add("hidden");
+        });
+
+        channel.on("broadcast", { event: "lowerAllHands" }, () => {
+          Object.keys(raisedHandsMap).forEach((k) => delete raisedHandsMap[k]);
+          renderHandsQueue();
+          document.querySelectorAll("[data-peer-tile] [id^='label-'], #localLabel").forEach((el) => {
+            el.textContent = el.textContent.replace(" ✋", "");
+          });
+          if (handRaised) {
+            handRaised = false;
+            document.getElementById("handBtn").textContent = "Raise Hand";
+          }
+        });
+
+        channel.on("broadcast", { event: "chat" }, ({ payload }) => {
+          appendChat(payload.sender, payload.text, payload.time, payload.msgId);
+        });
+
+        channel.on("broadcast", { event: "chatReaction" }, ({ payload }) => {
+          if (!payload?.msgId || !payload?.emoji) return;
+          applyReactionToMessage(payload.msgId, payload.emoji, payload.reactorId, false);
+        });
+
+        channel.on("broadcast", { event: "hand" }, ({ payload }) => {
+          setHandBadge(payload.peerId, payload.raised, payload.name);
+        });
+
+        channel.on("broadcast", { event: "draw" }, ({ payload }) => {
+          strokeHistory.push(payload); drawSegmentFromNorm(payload);
+        });
+
+        channel.on("broadcast", { event: "clearBoard" }, () => {
+          strokeHistory.length = 0; clearBoard(false);
+        });
+
+        channel.on("broadcast", { event: "waitingRoomKnock" }, ({ payload }) => {
+          if (!isHost || !payload?.peerId) return;
+          waitingQueue[payload.peerId] = {
+            id: payload.peerId,
+            name: payload.name || "Guest",
+            role: payload.role || "guest",
+            knockedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+          };
+          renderWaitingQueue();
+          showToast(`${payload.name || "A guest"} is waiting to enter.`, "amber");
+        });
+
+        channel.on("broadcast", { event: "waitingRoomDecision" }, ({ payload }) => {
+          if (payload?.targetPeerId !== myPeerId) return;
+          if (payload.admitted) {
+            isAdmittedToRoom = true;
+            document.getElementById("waitingRoomOverlay")?.classList.add("hidden");
+            showToast("You have been admitted to the classroom!", "emerald");
+          } else {
+            alert("Your request to join was declined by the Host.");
+            location.reload();
+          }
+        });
+
+        channel.on("broadcast", { event: "waitingRoomState" }, ({ payload }) => {
+          if (!isHost && typeof payload?.enabled === "boolean") {
+            waitingRoomEnabled = payload.enabled;
+          }
+        });
+
+        channel.on("broadcast", { event: "assignmentsSync" }, ({ payload }) => {
+          if (Array.isArray(payload?.items)) {
+            assignmentsList = payload.items;
+            renderAssignmentsList();
+          }
+        });
+
+        channel.on("broadcast", { event: "attendanceSync" }, ({ payload }) => {
+          if (payload?.map && typeof payload.map === "object") {
+            Object.keys(attendanceMap).forEach((k) => delete attendanceMap[k]);
+            Object.assign(attendanceMap, payload.map);
+            renderAttendanceTable();
+          }
+        });
+
+        channel.on("broadcast", { event: "examLaunch" }, ({ payload }) => {
+          if (!payload) return;
+          activeExam = payload;
+          if (!isHost) {
+            prepareStudentExam(payload);
+            showToast(`Exam started: ${payload.title}`, "rose");
+          } else {
+            document.getElementById("endExamBtn")?.classList.remove("hidden");
+          }
+        });
+
+        channel.on("broadcast", { event: "examEnd" }, () => {
+          if (!isHost && studentExamInProgress) {
+            submitStudentExam("Auto-Submitted (Host Ended)");
+          }
+          activeExam = null;
+          document.getElementById("endExamBtn")?.classList.add("hidden");
+          showToast("The exam has been ended by the Host.", "amber");
+        });
+
+        channel.on("broadcast", { event: "malpracticeAlert" }, ({ payload }) => {
+          if (!isHost || !payload) return;
+          malpracticeLogs.unshift(payload);
+          renderMalpracticeLogs();
+          showToast(`⚠️ ${payload.student}: ${payload.type} (Strike ${payload.strikes})`, "rose");
+        });
+
+        channel.on("broadcast", { event: "examSubmission" }, ({ payload }) => {
+          if (!isHost || !payload) return;
+          examResults.unshift(payload);
+          renderExamResults();
+          showToast(`${payload.student} submitted exam (${payload.score}/${payload.total}).`, "emerald");
+        });
+
+        channel.on("broadcast", { event: "boardSnapshotSync" }, ({ payload }) => {
+          if (payload?.snapshot) {
+            boardSnapshots.unshift(payload.snapshot);
+            persistSessionHistory();
+            showToast(`Whiteboard snapshot saved by ${payload.by || "Host"}.`, "indigo");
+          }
+        });
+
+        channel.subscribe(async (status) => {
+          if (status === "SUBSCRIBED") {
+            await channel.track({ peerId: id, name: myName, role: userRole });
+            updateCount();
+          }
+        });
+      });
+    }
+
+    async function registerClassroomIfHost() {
+      if (!isHost || !sbClient) return;
+      try {
+        await sbClient.from("classrooms").upsert({
+          room_code: currentRoomCode,
+          subject: currentSubject,
+          teacher_name: myName
+        }, { onConflict: "room_code" });
+      } catch (_) {}
+    }
+
+    // ==================== PRE-CLASS SHARED NOTES ====================
+    function openSharedNotesModal() {
+      document.getElementById("sharedNotesModal").classList.remove("hidden");
+      renderSharedNotesList();
+    }
+
+    function closeSharedNotesModal() {
+      document.getElementById("sharedNotesModal").classList.add("hidden");
+    }
+
+    async function loadSharedPreClassNotes() {
+      const storageKey = `preclass_notes_${currentRoomCode}`;
+      try {
+        const { data, error } = await sbClient
+          .from("shared_notes")
+          .select("*")
+          .eq("room_code", currentRoomCode)
+          .order("created_at", { ascending: false });
+        if (!error && Array.isArray(data) && data.length > 0) {
+          sharedPreClassNotes = data;
+          renderSharedNotesList();
+          return;
+        }
+      } catch (_) {}
+
+      const cached = localStorage.getItem(storageKey);
+      if (cached) {
+        try { sharedPreClassNotes = JSON.parse(cached); } catch (_) {}
+      }
+      renderSharedNotesList();
+    }
+
+    async function publishPreClassNotes() {
+      if (!isHost || !generatedPack) return;
+      const entry = {
+        id: String(Date.now()),
+        room_code: currentRoomCode,
+        subject: generatedPack.subject || currentSubject,
+        topic: generatedPack.topic,
+        teacher_name: myName,
+        notes: generatedPack.notes || "",
+        objectives: generatedPack.objectives || [],
+        published_at: new Date().toLocaleString()
+      };
+
+      try {
+        await sbClient.from("shared_notes").insert({
+          room_code: entry.room_code,
+          subject: entry.subject,
+          topic: entry.topic,
+          teacher_name: entry.teacher_name,
+          notes: entry.notes,
+          objectives: entry.objectives
+        });
+      } catch (_) {}
+
+      sharedPreClassNotes.unshift(entry);
+      localStorage.setItem(`preclass_notes_${currentRoomCode}`, JSON.stringify(sharedPreClassNotes));
+      channel?.send({
+        type: "broadcast",
+        event: "preClassNotesSync",
+        payload: { notes: sharedPreClassNotes }
+      });
+      renderSharedNotesList();
+      alert("Pre-class notes shared with students (answers & marking guides excluded)!");
+    }
+
+    function renderSharedNotesList() {
+      const list = document.getElementById("sharedNotesList");
+      if (!list) return;
+      if (!sharedPreClassNotes || sharedPreClassNotes.length === 0) {
+        list.innerHTML = `<p class="text-slate-400">No pre-class notes have been shared for this classroom yet.</p>`;
+        return;
+      }
