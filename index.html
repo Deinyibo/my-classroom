@@ -959,3 +959,381 @@
       </div>
     </div>
   </div>
+  <script>
+    const SUPABASE_URL = "https://pnymewtotfnqctettvty.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_59lascgs50rVfGdgH4OC7A_d0y6IS_m";
+
+    const iceServers = [
+      { urls: "stun:stun.relay.metered.ca:80" },
+      {
+        urls: "turn:global.relay.metered.ca:80",
+        username: "7138cf6775fab6ab039862ce",
+        credential: "Pw7DuK8B83mLPyvi"
+      },
+      {
+        urls: "turn:global.relay.metered.ca:80?transport=tcp",
+        username: "7138cf6775fab6ab039862ce",
+        credential: "Pw7DuK8B83mLPyvi"
+      },
+      {
+        urls: "turn:global.relay.metered.ca:443",
+        username: "7138cf6775fab6ab039862ce",
+        credential: "Pw7DuK8B83mLPyvi"
+      },
+      {
+        urls: "turns:global.relay.metered.ca:443?transport=tcp",
+        username: "7138cf6775fab6ab039862ce",
+        credential: "Pw7DuK8B83mLPyvi"
+      }
+    ];
+
+    const SMILEYS = ["😊", "😂", "👍", "👏", "❤️", "🎉", "🤔", "🙌", "💡", "✅"];
+    const ZOOM_LEVELS = [1, 1.5, 2];
+
+    let lobbyMode = "guest"; // 'guest' | 'teacher' | 'admin'
+    let userRole = "guest";  // verified role in room
+    let isHost = false;      // true for teacher (of this room) or admin
+    let userAgreedToEntry = false;
+
+    let roomLocked = false;
+    let waitingRoomEnabled = false;
+    let isAdmittedToRoom = true;
+    let allowGuestShare = true;
+    let allowGuestBoard = true;
+
+    // Data Mode: 'data_saver' (DEFAULT) | 'audio_only' | 'hd'
+    let dataMode = "data_saver";
+
+    // Attendance, Waiting Room, Assignments, History state
+    const attendanceMap = {};        // peerId -> { id, name, role, joinedAt, leftAt, status }
+    const waitingQueue = {};         // peerId -> { id, name, role, knockedAt }
+    let assignmentsList = [];        // [{ id, title, description, due_date, created_by, submissions: [] }]
+    let chatHistoryLog = [];         // [{ sender, text, time }]
+    let boardSnapshots = [];         // [{ id, label, dataUrl, time }]
+
+    // Exam & Malpractice Check state
+    let examDraftQuestions = [];     // [{ id, question, options: [a,b,c,d], correctIndex }]
+    let activeExam = null;           // { id, title, durationMin, strikeLimit, requireFullscreen, shuffle, questions: [] }
+    let studentExamQuestions = [];   // shuffled copy for the taking student
+    let studentExamAnswers = {};     // qId -> chosenOptionIndex
+    let studentExamInProgress = false;
+    let studentStrikes = 0;
+    let examTimerInterval = null;
+    let examRemainingSec = 0;
+    let examBaselineWidth = window.innerWidth;
+    let malpracticeLogs = [];        // [{ id, student, type, time, strikes }]
+    let examResults = [];            // [{ id, student, score, total, strikes, status, submittedAt }]
+    let currentRoomCode = "";
+    let currentSubject = "";
+
+    let sbClient = null;
+    let channel = null;
+    let peer = null;
+    let myPeerId = "";
+    let myName = "";
+    let localStream = null;
+    let screenStream = null;
+    let currentFacingMode = "user";
+    let zoomIndex = 0;
+    let isSharing = false;
+    let handRaised = false;
+    let boardVisible = false;
+    let spotlightTarget = null;
+    let activeScreenSharer = null;
+
+    // Lesson Pack, Slides, Pre-Class Notes & Scheme state
+    let generatedPack = null;
+    let currentSlides = [];
+    let currentSlideIndex = 0;
+    let schemeItems = [];
+    let sharedPreClassNotes = [];
+
+    // Timer & Poll state
+    let timerInterval = null;
+    let remainingSeconds = 0;
+    let activePoll = null;
+    let myPollVote = null;
+
+    const calls = {};
+    const peerNames = {};
+    const raisedHandsMap = {};
+    const audioMonitors = {};
+    const strokeHistory = [];
+
+    let canvas = null;
+    let ctx = null;
+    let drawing = false;
+    let tool = "pen";
+    let lastNormX = null;
+    let lastNormY = null;
+
+    (function initFromQuery() {
+      const params = new URLSearchParams(window.location.search);
+      const roomParam = params.get("room");
+      const subjectParam = params.get("subject");
+      if (roomParam) document.getElementById("roomInput").value = roomParam.trim();
+      if (subjectParam) document.getElementById("subjectInput").value = subjectParam.trim();
+      setLobbyMode("guest");
+      renderSmileyBar();
+    })();
+
+    function setConsentChoice(agreed) {
+      userAgreedToEntry = agreed;
+      const yesBtn = document.getElementById("agreeYesBtn");
+      const noBtn = document.getElementById("agreeNoBtn");
+      const status = document.getElementById("consentStatus");
+      const enterBtn = document.getElementById("enterBtn");
+
+      if (agreed) {
+        yesBtn.className = "flex-1 rounded-lg bg-emerald-600 py-1.5 text-xs font-semibold";
+        noBtn.className = "flex-1 rounded-lg bg-slate-700 hover:bg-rose-600 py-1.5 text-xs font-semibold";
+        status.textContent = "Agreement confirmed. You can enter the classroom.";
+        status.className = "text-[11px] text-emerald-300";
+        enterBtn.disabled = false;
+        enterBtn.classList.remove("opacity-50", "cursor-not-allowed");
+      } else {
+        noBtn.className = "flex-1 rounded-lg bg-rose-600 py-1.5 text-xs font-semibold";
+        yesBtn.className = "flex-1 rounded-lg bg-slate-700 hover:bg-emerald-600 py-1.5 text-xs font-semibold";
+        status.textContent = "Entry declined. You cannot join the classroom without agreeing.";
+        status.className = "text-[11px] text-rose-300";
+        enterBtn.disabled = true;
+        enterBtn.classList.add("opacity-50", "cursor-not-allowed");
+      }
+    }
+
+    function setLobbyMode(mode) {
+      lobbyMode = mode;
+      const guestBtn = document.getElementById("modeGuestBtn");
+      const teacherBtn = document.getElementById("modeTeacherBtn");
+      const adminBtn = document.getElementById("modeAdminBtn");
+      const pinBox = document.getElementById("rolePasscodeBox");
+      const pinLabel = document.getElementById("rolePasscodeLabel");
+      const enterBtn = document.getElementById("enterBtn");
+
+      guestBtn.className = "rounded-lg text-slate-300 hover:text-white py-2 text-[11px] font-semibold";
+      teacherBtn.className = "rounded-lg text-slate-300 hover:text-white py-2 text-[11px] font-semibold";
+      adminBtn.className = "rounded-lg text-slate-300 hover:text-white py-2 text-[11px] font-semibold";
+
+      if (mode === "guest") {
+        guestBtn.className = "rounded-lg bg-indigo-600 py-2 text-[11px] font-semibold";
+        pinBox.classList.add("hidden");
+        enterBtn.textContent = "Join Room as Guest";
+        enterBtn.className = enterBtn.className.replace(/bg-(emerald|amber)-600|bg-amber-500/g, "bg-indigo-600");
+      } else if (mode === "teacher") {
+        teacherBtn.className = "rounded-lg bg-emerald-600 py-2 text-[11px] font-semibold";
+        pinBox.classList.remove("hidden");
+        pinLabel.textContent = "Subject Teacher Passcode (Co-Host)";
+        enterBtn.textContent = "Enter as Subject Teacher";
+      } else {
+        adminBtn.className = "rounded-lg bg-amber-500 text-slate-950 py-2 text-[11px] font-semibold";
+        pinBox.classList.remove("hidden");
+        pinLabel.textContent = "Admin Master Passcode (Site Owner)";
+        enterBtn.textContent = "Enter as Admin";
+      }
+    }
+
+    function renderSmileyBar() {
+      const bar = document.getElementById("smileyBar");
+      if (!bar) return;
+      bar.innerHTML = "";
+      SMILEYS.forEach((emoji) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = emoji;
+        btn.title = `Insert ${emoji}`;
+        btn.className = "rounded px-1.5 py-0.5 text-sm hover:bg-slate-800 transition-colors shrink-0";
+        btn.onclick = () => insertSmiley(emoji);
+        bar.appendChild(btn);
+      });
+    }
+
+    function insertSmiley(emoji) {
+      const input = document.getElementById("chatInput");
+      if (!input) return;
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? input.value.length;
+      input.value = input.value.slice(0, start) + emoji + input.value.slice(end);
+      input.focus();
+      const nextPos = start + emoji.length;
+      input.setSelectionRange(nextPos, nextPos);
+    }
+
+    function setPeerDebug(msg) {
+      const el = document.getElementById("peerDebugText");
+      if (el) el.textContent = msg;
+    }
+
+    function randomRoom() {
+      document.getElementById("roomInput").value = "class-" + Math.random().toString(36).substring(2, 7);
+    }
+
+    function copyInviteLink() {
+      const url = new URL(window.location.href);
+      url.searchParams.set("room", currentRoomCode);
+      if (currentSubject) url.searchParams.set("subject", currentSubject);
+      navigator.clipboard?.writeText(url.toString()).then(() => {
+        const btn = document.getElementById("copyInviteBtn");
+        const prev = btn.textContent;
+        btn.textContent = "Invite Link Copied ✓";
+        setTimeout(() => { btn.textContent = prev; }, 2000);
+      }).catch(() => {
+        prompt("Copy this invite link:", url.toString());
+      });
+    }
+
+    function applyRoleUI() {
+      const badge = document.getElementById("roleBadge");
+      const hostDash = document.getElementById("hostDashboard");
+      const dashTitle = document.getElementById("dashboardTitle");
+      const adminRoomsBtn = document.getElementById("adminRoomsBtn");
+      const clearBtn = document.getElementById("clearBoardBtn");
+      const schemeAddForm = document.getElementById("schemeAddForm");
+
+      if (userRole === "admin") {
+        badge.textContent = "ADMIN";
+        badge.className = "rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40";
+        dashTitle.textContent = "Admin Oversight Dashboard";
+        hostDash.classList.remove("hidden");
+        hostDash.classList.add("flex");
+        adminRoomsBtn.classList.remove("hidden");
+        clearBtn.classList.remove("hidden");
+        schemeAddForm.classList.remove("hidden");
+      } else if (userRole === "teacher") {
+        badge.textContent = "TEACHER (CO-HOST)";
+        badge.className = "rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+        dashTitle.textContent = "Teacher Dashboard";
+        hostDash.classList.remove("hidden");
+        hostDash.classList.add("flex");
+        adminRoomsBtn.classList.add("hidden");
+        clearBtn.classList.remove("hidden");
+        schemeAddForm.classList.remove("hidden");
+      } else {
+        badge.textContent = "GUEST";
+        badge.className = "rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40";
+        hostDash.classList.add("hidden");
+        hostDash.classList.remove("flex");
+        adminRoomsBtn.classList.add("hidden");
+        clearBtn.classList.add("hidden");
+        schemeAddForm.classList.add("hidden");
+      }
+      const assignForm = document.getElementById("assignmentCreateForm");
+      if (assignForm) assignForm.classList.toggle("hidden", !isHost);
+      const stuBar = document.getElementById("studentAttendanceBar");
+      if (stuBar) {
+        stuBar.classList.toggle("hidden", isHost);
+        stuBar.classList.toggle("flex", !isHost);
+      }
+      updateStudentAttendanceBar();
+      updatePermissionsUI();
+    }
+
+    function updatePermissionsUI() {
+      const shareBtn = document.getElementById("shareBtn");
+      const lockBadge = document.getElementById("boardLockBadge");
+
+      if (!isHost && !allowGuestShare && !isSharing) {
+        shareBtn.disabled = true;
+        shareBtn.classList.add("opacity-40", "cursor-not-allowed");
+        shareBtn.title = "Screen sharing disabled by Host";
+      } else {
+        shareBtn.disabled = false;
+        shareBtn.classList.remove("opacity-40", "cursor-not-allowed");
+        shareBtn.title = "";
+      }
+
+      if (!isHost && !allowGuestBoard) lockBadge.classList.remove("hidden");
+      else lockBadge.classList.add("hidden");
+    }
+
+    async function verifyRoleWithSupabase(requestedRole, roomCode, passcode) {
+      if (requestedRole === "guest") return "guest";
+      try {
+        const { data, error } = await sbClient.rpc("verify_classroom_role", {
+          p_room_code: roomCode,
+          p_role: requestedRole,
+          p_passcode: passcode || ""
+        });
+        if (!error && (data === "admin" || data === "teacher")) {
+          return data;
+        }
+        return "denied";
+      } catch (e) {
+        console.warn("Role RPC unavailable:", e);
+        return "rpc_missing";
+      }
+    }
+
+    async function joinRoom() {
+      if (!userAgreedToEntry) {
+        alert("Please select 'Yes, I Agree' before entering the classroom.");
+        return;
+      }
+
+      const nameVal = document.getElementById("nameInput").value.trim();
+      const subjectVal = document.getElementById("subjectInput").value.trim();
+      const roomVal = document.getElementById("roomInput").value.trim();
+      const passcodeVal = document.getElementById("pinInput").value.trim();
+
+      if (!nameVal || !roomVal) {
+        alert("Please enter both your name and a room code.");
+        return;
+      }
+
+      sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+      if (lobbyMode !== "guest") {
+        const verified = await verifyRoleWithSupabase(lobbyMode, roomVal, passcodeVal);
+        if (verified === "denied") {
+          alert("Invalid passcode for this classroom/role. Joining cancelled.");
+          return;
+        }
+        if (verified === "rpc_missing") {
+          const proceed = confirm(
+            "The Supabase role-check function (verify_classroom_role) is not set up yet. Continue in local preview as " +
+            lobbyMode.toUpperCase() + "?"
+          );
+          if (!proceed) return;
+          userRole = lobbyMode;
+        } else {
+          userRole = verified;
+        }
+      } else {
+        userRole = "guest";
+      }
+
+      isHost = userRole === "admin" || userRole === "teacher";
+      myName = nameVal;
+      currentRoomCode = roomVal;
+      currentSubject = subjectVal || roomVal;
+
+      document.getElementById("lobby").classList.add("hidden");
+      document.getElementById("classroom").classList.remove("hidden");
+      document.getElementById("classroom").classList.add("flex");
+      document.getElementById("roomTitle").textContent = roomVal;
+      const subBadge = document.getElementById("subjectBadge");
+      subBadge.textContent = currentSubject;
+      subBadge.classList.remove("hidden");
+      document.getElementById("lessonSubjectInput").value = currentSubject;
+
+      const roleTag = userRole === "admin" ? "Admin" : (userRole === "teacher" ? "Teacher" : "You");
+      document.getElementById("localLabel").textContent = `${myName} (${roleTag})`;
+
+      applyRoleUI();
+      initWhiteboard();
+      registerClassroomIfHost();
+      loadSchemeOfWork();
+      loadSharedPreClassNotes();
+      loadAssignments();
+      loadSessionHistory();
+      recordAttendanceJoin(myPeerId || "local", myName, userRole);
+
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          video: getVideoConstraintsForMode(),
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        });
+      } catch (camErr) {
+        setPeerDebug("Camera unavailable (" + camErr.name + "), trying mic only...");
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+        } catch (micErr) {
