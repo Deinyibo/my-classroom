@@ -768,7 +768,7 @@
           Raise Hand
         </button>
         <button type="button" onclick="recoverConnection()"
-          class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 text-xs sm:text-sm">
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3.5 py-2 text-xs sm:text-sm">
           Reconnect
         </button>
         <button type="button" onclick="location.reload()"
@@ -844,7 +844,7 @@
           class="w-16 rounded-lg bg-slate-800 px-2.5 py-2 text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
         <input id="schemeTopicInput" type="text" placeholder="Add topic / lesson to scheme of work..."
           class="flex-1 min-w-[180px] rounded-lg bg-slate-800 px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
-                <input id="schemeSubjectInput" type="text" placeholder="Subject (e.g. Art)"
+        <input id="schemeSubjectInput" type="text" placeholder="Subject (e.g. Art)"
           class="w-32 rounded-lg bg-slate-800 px-2.5 py-2 text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
         <button type="button" onclick="addSchemeItem()"
           class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-xs font-semibold">
@@ -961,6 +961,7 @@
       </div>
     </div>
   </div>
+
   <script>
     const SUPABASE_URL = "https://pnymewtotfnqctettvty.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_59lascgs50rVfGdgH4OC7A_d0y6IS_m";
@@ -1475,6 +1476,16 @@
           }
         });
 
+        channel.on("broadcast", { event: "schemeSubjectSync" }, ({ payload }) => {
+          if (!payload?.subject || !Array.isArray(payload.items)) return;
+          const subj = payload.subject.toLowerCase();
+          schemeItems = schemeItems
+            .filter((i) => (i.subject || "").toLowerCase() !== subj)
+            .concat(payload.items)
+            .sort((a, b) => a.week_number - b.week_number || (a.subject || "").localeCompare(b.subject || ""));
+          renderSchemeList();
+        });
+
         channel.on("broadcast", { event: "slidesSync" }, ({ payload }) => {
           if (!payload) return;
           if (payload.active) {
@@ -1758,8 +1769,24 @@
     }
 
     // ==================== SCHEME OF WORK ====================
+    let activeSchemeSubject = "ALL";
+
+    function setSchemeSubjectFilter(subject) {
+      activeSchemeSubject = subject || "ALL";
+      renderSchemeList();
+    }
+
+    function getFilteredSchemeItems() {
+      if (!activeSchemeSubject || activeSchemeSubject === "ALL") return schemeItems;
+      return schemeItems.filter(
+        (item) => (item.subject || currentSubject || "").toLowerCase() === activeSchemeSubject.toLowerCase()
+      );
+    }
+
     function openSchemeModal() {
       document.getElementById("schemeModal").classList.remove("hidden");
+      const subjInput = document.getElementById("schemeSubjectInput");
+      if (subjInput && !subjInput.value) subjInput.value = currentSubject || "Art";
       document.getElementById("schemeSubtitle").textContent =
         isHost
           ? `Constant syllabus for ${currentSubject} — you can add, remove, or mark lessons taught.`
@@ -1771,14 +1798,18 @@
       document.getElementById("schemeModal").classList.add("hidden");
     }
 
-    async function loadSchemeOfWork() {
-      const storageKey = `sow_${currentRoomCode}`;
+    async function loadSchemeOfWork(subjectFilter = "ALL") {
+      const storageKey = `sow_${currentRoomCode}_${(subjectFilter || "all").toLowerCase()}`;
       try {
-        const { data, error } = await sbClient
+        let query = sbClient
           .from("scheme_of_work")
           .select("*")
           .eq("room_code", currentRoomCode)
           .order("week_number", { ascending: true });
+        if (subjectFilter && subjectFilter !== "ALL") {
+          query = query.eq("subject", subjectFilter);
+        }
+        const { data, error } = await query;
         if (!error && Array.isArray(data)) {
           schemeItems = data;
           renderSchemeList();
@@ -1786,19 +1817,25 @@
         }
       } catch (_) {}
 
-      const cached = localStorage.getItem(storageKey);
+      const cached = localStorage.getItem(storageKey) || localStorage.getItem(`sow_${currentRoomCode}`);
       if (cached) {
         try { schemeItems = JSON.parse(cached); } catch (_) {}
       }
       renderSchemeList();
     }
 
-    function persistSchemeLocalAndBroadcast() {
+    function persistSchemeLocalAndBroadcast(subject = currentSubject) {
+      const cleanSubject = (subject || currentSubject || "General").trim();
+      const key = `sow_${currentRoomCode}_${cleanSubject.toLowerCase()}`;
+      const subjectItems = schemeItems.filter(
+        (i) => (i.subject || currentSubject || "General").toLowerCase() === cleanSubject.toLowerCase()
+      );
+      localStorage.setItem(key, JSON.stringify(subjectItems));
       localStorage.setItem(`sow_${currentRoomCode}`, JSON.stringify(schemeItems));
       channel?.send({
         type: "broadcast",
-        event: "schemeUpdate",
-        payload: { items: schemeItems }
+        event: "schemeSubjectSync",
+        payload: { subject: cleanSubject, items: subjectItems }
       });
     }
 
@@ -1806,12 +1843,13 @@
       if (!isHost) return;
       const week = Number(document.getElementById("schemeWeekInput").value) || 1;
       const topic = document.getElementById("schemeTopicInput").value.trim();
+      const subject = (document.getElementById("schemeSubjectInput")?.value || currentSubject || "General").trim();
       if (!topic) return;
 
       const newItem = {
         id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
         room_code: currentRoomCode,
-        subject: currentSubject,
+        subject,
         week_number: week,
         topic,
         status: "upcoming"
@@ -1822,9 +1860,9 @@
       } catch (_) {}
 
       schemeItems.push(newItem);
-      schemeItems.sort((a, b) => a.week_number - b.week_number);
+      schemeItems.sort((a, b) => a.week_number - b.week_number || (a.subject || "").localeCompare(b.subject || ""));
       document.getElementById("schemeTopicInput").value = "";
-      persistSchemeLocalAndBroadcast();
+      persistSchemeLocalAndBroadcast(subject);
       renderSchemeList();
     }
 
@@ -1856,8 +1894,9 @@
       const progressBar = document.getElementById("schemeProgressBar");
       if (!list) return;
 
-      const total = schemeItems.length;
-      const done = schemeItems.filter((i) => i.status === "completed").length;
+      const visibleItems = getFilteredSchemeItems();
+      const total = visibleItems.length;
+      const done = visibleItems.filter((i) => i.status === "completed").length;
       const pct = total > 0 ? Math.round((done / total) * 100) : 0;
       if (progressText) progressText.textContent = `${done} / ${total} completed (${pct}%)`;
       if (progressBar) progressBar.style.width = `${pct}%`;
@@ -1867,7 +1906,7 @@
         return;
       }
 
-      list.innerHTML = schemeItems.map((item) => {
+      list.innerHTML = visibleItems.map((item) => {
         const badge = item.status === "completed"
           ? `<span class="rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-semibold">Completed ✓</span>`
           : (item.status === "in_progress"
@@ -1891,6 +1930,7 @@
             <div class="min-w-0">
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="text-[11px] font-bold text-indigo-300">Week ${item.week_number}</span>
+                <span class="rounded-full bg-slate-700 text-slate-200 px-2 py-0.5 text-[10px] font-semibold">${item.subject || currentSubject}</span>
                 ${badge}
               </div>
               <p class="text-slate-100 font-medium mt-0.5">${item.topic}</p>
