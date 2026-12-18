@@ -1741,3 +1741,365 @@
         list.innerHTML = `<p class="text-slate-400">No pre-class notes have been shared for this classroom yet.</p>`;
         return;
       }
+      list.innerHTML = sharedPreClassNotes.map((n) => `
+        <div class="rounded-xl bg-slate-800/80 border border-slate-700 p-4 space-y-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="text-xs font-bold text-indigo-300">${n.subject} — ${n.topic}</span>
+            <span class="text-[11px] text-slate-400">By ${n.teacher_name || "Teacher"}</span>
+          </div>
+          ${Array.isArray(n.objectives) && n.objectives.length > 0 ? `
+            <div class="text-xs text-emerald-300">
+              <strong>Objectives:</strong> ${n.objectives.join(" • ")}
+            </div>` : ""}
+          <p class="whitespace-pre-line text-slate-200 leading-relaxed">${n.notes}</p>
+        </div>`).join("");
+    }
+
+    // ==================== SCHEME OF WORK ====================
+    function openSchemeModal() {
+      document.getElementById("schemeModal").classList.remove("hidden");
+      document.getElementById("schemeSubtitle").textContent =
+        isHost
+          ? `Constant syllabus for ${currentSubject} — you can add, remove, or mark lessons taught.`
+          : `Read-only syllabus for ${currentSubject}.`;
+      renderSchemeList();
+    }
+
+    function closeSchemeModal() {
+      document.getElementById("schemeModal").classList.add("hidden");
+    }
+
+    async function loadSchemeOfWork() {
+      const storageKey = `sow_${currentRoomCode}`;
+      try {
+        const { data, error } = await sbClient
+          .from("scheme_of_work")
+          .select("*")
+          .eq("room_code", currentRoomCode)
+          .order("week_number", { ascending: true });
+        if (!error && Array.isArray(data)) {
+          schemeItems = data;
+          renderSchemeList();
+          return;
+        }
+      } catch (_) {}
+
+      const cached = localStorage.getItem(storageKey);
+      if (cached) {
+        try { schemeItems = JSON.parse(cached); } catch (_) {}
+      }
+      renderSchemeList();
+    }
+
+    function persistSchemeLocalAndBroadcast() {
+      localStorage.setItem(`sow_${currentRoomCode}`, JSON.stringify(schemeItems));
+      channel?.send({
+        type: "broadcast",
+        event: "schemeUpdate",
+        payload: { items: schemeItems }
+      });
+    }
+
+    async function addSchemeItem() {
+      if (!isHost) return;
+      const week = Number(document.getElementById("schemeWeekInput").value) || 1;
+      const topic = document.getElementById("schemeTopicInput").value.trim();
+      if (!topic) return;
+
+      const newItem = {
+        id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+        room_code: currentRoomCode,
+        subject: currentSubject,
+        week_number: week,
+        topic,
+        status: "upcoming"
+      };
+
+      try {
+        await sbClient.from("scheme_of_work").insert(newItem);
+      } catch (_) {}
+
+      schemeItems.push(newItem);
+      schemeItems.sort((a, b) => a.week_number - b.week_number);
+      document.getElementById("schemeTopicInput").value = "";
+      persistSchemeLocalAndBroadcast();
+      renderSchemeList();
+    }
+
+    async function toggleSchemeStatus(itemId) {
+      if (!isHost) return;
+      const item = schemeItems.find((x) => x.id === itemId);
+      if (!item) return;
+      item.status = item.status === "completed" ? "in_progress" : (item.status === "in_progress" ? "upcoming" : "completed");
+      try {
+        await sbClient.from("scheme_of_work").update({ status: item.status }).eq("id", itemId);
+      } catch (_) {}
+      persistSchemeLocalAndBroadcast();
+      renderSchemeList();
+    }
+
+    async function removeSchemeItem(itemId) {
+      if (!isHost) return;
+      schemeItems = schemeItems.filter((x) => x.id !== itemId);
+      try {
+        await sbClient.from("scheme_of_work").delete().eq("id", itemId);
+      } catch (_) {}
+      persistSchemeLocalAndBroadcast();
+      renderSchemeList();
+    }
+
+    function renderSchemeList() {
+      const list = document.getElementById("schemeList");
+      const progressText = document.getElementById("schemeProgressText");
+      const progressBar = document.getElementById("schemeProgressBar");
+      if (!list) return;
+
+      const total = schemeItems.length;
+      const done = schemeItems.filter((i) => i.status === "completed").length;
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+      if (progressText) progressText.textContent = `${done} / ${total} completed (${pct}%)`;
+      if (progressBar) progressBar.style.width = `${pct}%`;
+
+      if (total === 0) {
+        list.innerHTML = `<p class="text-slate-400">No scheme of work items added yet.</p>`;
+        return;
+      }
+
+      list.innerHTML = schemeItems.map((item) => {
+        const badge = item.status === "completed"
+          ? `<span class="rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-semibold">Completed ✓</span>`
+          : (item.status === "in_progress"
+            ? `<span class="rounded-full bg-amber-500/20 text-amber-300 px-2 py-0.5 text-[10px] font-semibold">In Progress</span>`
+            : `<span class="rounded-full bg-slate-700 text-slate-300 px-2 py-0.5 text-[10px] font-semibold">Upcoming</span>`);
+
+        const controls = isHost ? `
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="toggleSchemeStatus('${item.id}')"
+              class="rounded bg-slate-700 hover:bg-emerald-600 px-2 py-1 text-[10px]">
+              Next Status
+            </button>
+            <button type="button" onclick="removeSchemeItem('${item.id}')"
+              class="rounded bg-slate-700 hover:bg-rose-600 px-2 py-1 text-[10px]">
+              Remove
+            </button>
+          </div>` : "";
+
+        return `
+          <div class="flex items-center justify-between gap-2 bg-slate-800/80 border border-slate-700 rounded-xl px-3.5 py-2.5">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-[11px] font-bold text-indigo-300">Week ${item.week_number}</span>
+                ${badge}
+              </div>
+              <p class="text-slate-100 font-medium mt-0.5">${item.topic}</p>
+            </div>
+            ${controls}
+          </div>`;
+      }).join("");
+    }
+
+    // ==================== AI LESSON PACK, LIBRARY & SLIDES ====================
+    function openLessonPackModal() {
+      if (!isHost) return;
+      document.getElementById("lessonPackModal").classList.remove("hidden");
+      loadSavedLessons();
+    }
+
+    function closeLessonPackModal() {
+      document.getElementById("lessonPackModal").classList.add("hidden");
+    }
+
+    async function loadSavedLessons() {
+      if (!isHost || !sbClient) return;
+      const list = document.getElementById("savedLessonsList");
+      const subj = document.getElementById("lessonSubjectInput").value.trim().toLowerCase();
+      list.innerHTML = `<span class="text-slate-400 text-[11px]">Loading saved lessons...</span>`;
+
+      try {
+        let query = sbClient.from("saved_lessons").select("*").order("created_at", { ascending: false }).limit(30);
+        if (subj) query = query.ilike("subject", `%${subj}%`);
+        const { data, error } = await query;
+        if (error) throw error;
+
+        if (!data || data.length === 0) {
+          list.innerHTML = `<span class="text-slate-500 text-[11px]">No saved lessons found for this subject yet.</span>`;
+          return;
+        }
+
+        list.innerHTML = "";
+        data.forEach((row) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "rounded-full bg-slate-800 hover:bg-emerald-700 border border-slate-700 px-3 py-1 text-[11px] text-slate-200";
+          btn.textContent = `${row.subject}: ${row.topic}`;
+          btn.onclick = () => {
+            generatedPack = { ...row.lesson_pack, topic: row.topic, subject: row.subject };
+            renderLessonPack(generatedPack);
+            document.getElementById("lessonPackActions").classList.remove("hidden");
+          };
+          list.appendChild(btn);
+        });
+      } catch (e) {
+        list.innerHTML = `<span class="text-amber-300 text-[11px]">Create the saved_lessons table in Supabase to persist lessons permanently.</span>`;
+      }
+    }
+
+    async function generateLessonPack() {
+      if (!isHost) return;
+      const topic = document.getElementById("lessonTopicInput").value.trim();
+      const subject = document.getElementById("lessonSubjectInput").value.trim() || currentSubject || "General";
+      if (!topic) { alert("Please enter a lesson topic first."); return; }
+
+      const btn = document.getElementById("generatePackBtn");
+      const content = document.getElementById("lessonPackContent");
+      btn.disabled = true;
+      btn.textContent = "Generating...";
+      content.innerHTML = `<p class="text-emerald-300 animate-pulse">Building notes, objectives, objective & theory questions, graded past questions, and slides...</p>`;
+
+      try {
+        const res = await fetch(`${SUPABASE_URL}/functions/v1/generate-lesson`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${SUPABASE_ANON_KEY}`
+          },
+          body: JSON.stringify({ topic, subject })
+        });
+
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || "Could not generate lesson pack");
+
+        generatedPack = { ...data, topic, subject };
+        renderLessonPack(generatedPack);
+        document.getElementById("lessonPackActions").classList.remove("hidden");
+      } catch (err) {
+        content.innerHTML = `<p class="text-rose-400">Error: ${err.message}</p>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Generate Pack";
+      }
+    }
+
+    async function saveLessonToLibrary() {
+      if (!isHost || !generatedPack || !sbClient) return;
+      try {
+        const { error } = await sbClient.from("saved_lessons").insert({
+          subject: generatedPack.subject || currentSubject,
+          topic: generatedPack.topic,
+          teacher_name: myName,
+          lesson_pack: generatedPack
+        });
+        if (error) throw error;
+        alert("Lesson saved permanently to library!");
+        loadSavedLessons();
+      } catch (e) {
+        alert("Could not save to Supabase: " + (e.message || e));
+      }
+    }
+
+    function renderLessonPack(pack) {
+      const el = document.getElementById("lessonPackContent");
+      const renderTier = (title, items = []) => `
+        <div class="space-y-2">
+          <h5 class="font-semibold text-amber-300">${title}</h5>
+          ${items.map((q, i) => `
+            <div class="rounded-lg bg-slate-800/80 p-3 space-y-1">
+              <p class="font-medium">Q${i + 1}: ${q.question}</p>
+              <p class="text-xs text-emerald-300">Answer / Solution: ${q.solution}</p>
+            </div>`).join("")}
+        </div>`;
+
+      const slidesCount = Array.isArray(pack.slides) ? pack.slides.length : 0;
+
+      el.innerHTML = `
+        <div class="space-y-2">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <h4 class="text-base font-bold text-white">${pack.topic} (${pack.subject})</h4>
+            <span class="rounded-full bg-amber-500/20 text-amber-300 px-2.5 py-0.5 text-[11px] font-semibold">
+              ${slidesCount} Slides Ready
+            </span>
+          </div>
+          <div class="rounded-xl bg-slate-800/70 p-3.5 whitespace-pre-line leading-relaxed">${pack.notes || ""}</div>
+        </div>
+        <div class="space-y-1.5">
+          <h5 class="font-semibold text-emerald-300">Learning Objectives</h5>
+          <ul class="list-disc pl-5 space-y-1">${(pack.objectives || []).map((o) => `<li>${o}</li>`).join("")}</ul>
+        </div>
+        <div class="space-y-2">
+          <h5 class="font-semibold text-indigo-300">Objective Questions (With Answers)</h5>
+          ${(pack.objectiveQuestions || []).map((q, i) => `
+            <div class="rounded-lg bg-slate-800/80 p-3 space-y-1">
+              <p class="font-medium">${i + 1}. ${q.question}</p>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs text-slate-300 pl-2">
+                ${(q.options || []).map((opt) => `<span>${opt}</span>`).join("")}
+              </div>
+              <p class="text-xs text-emerald-300 pt-1">Answer: <strong>${q.answer}</strong> — ${q.explanation || ""}</p>
+            </div>`).join("")}
+        </div>
+        <div class="space-y-2">
+          <h5 class="font-semibold text-indigo-300">Theory Questions (With Marking Guide)</h5>
+          ${(pack.theoryQuestions || []).map((q, i) => `
+            <div class="rounded-lg bg-slate-800/80 p-3 space-y-1">
+              <p class="font-medium">${i + 1}. ${q.question}</p>
+              <p class="text-xs text-emerald-300">Marking Guide: ${q.markingGuide}</p>
+            </div>`).join("")}
+        </div>
+        <div class="space-y-3">
+          <h4 class="font-bold text-white">Past / Practice Questions (Simple → Difficult)</h4>
+          ${renderTier("Simple", pack.gradedPastQuestions?.simple)}
+          ${renderTier("Moderate", pack.gradedPastQuestions?.moderate)}
+          ${renderTier("Difficult", pack.gradedPastQuestions?.difficult)}
+        </div>`;
+    }
+
+    function startPresentingSlides() {
+      if (!isHost || !generatedPack) return;
+      currentSlides = Array.isArray(generatedPack.slides) && generatedPack.slides.length > 0
+        ? generatedPack.slides
+        : [{ title: generatedPack.topic, bullets: [generatedPack.notes?.slice(0, 220) || "Lesson notes"] }];
+      currentSlideIndex = 0;
+      closeLessonPackModal();
+      showSlidesStageUI();
+      channel?.send({
+        type: "broadcast",
+        event: "slidesSync",
+        payload: { active: true, slides: currentSlides, index: currentSlideIndex }
+      });
+    }
+
+    function showSlidesStageUI() {
+      document.getElementById("videoGrid").classList.add("hidden");
+      document.getElementById("whiteboardArea").classList.add("hidden");
+      document.getElementById("whiteboardArea").classList.remove("flex");
+      const stage = document.getElementById("slidesStageArea");
+      stage.classList.remove("hidden");
+      stage.classList.add("flex");
+      boardVisible = false;
+
+      if (isHost) {
+        document.getElementById("prevSlideBtn").classList.remove("hidden");
+        document.getElementById("nextSlideBtn").classList.remove("hidden");
+        document.getElementById("closeSlidesBtn").classList.remove("hidden");
+      } else {
+        document.getElementById("prevSlideBtn").classList.add("hidden");
+        document.getElementById("nextSlideBtn").classList.add("hidden");
+        document.getElementById("closeSlidesBtn").classList.add("hidden");
+      }
+      renderCurrentSlide();
+    }
+
+    function changeSlide(delta) {
+      if (!isHost || currentSlides.length === 0) return;
+      currentSlideIndex = Math.max(0, Math.min(currentSlides.length - 1, currentSlideIndex + delta));
+      renderCurrentSlide();
+      channel?.send({
+        type: "broadcast",
+        event: "slidesSync",
+        payload: { active: true, slides: currentSlides, index: currentSlideIndex }
+      });
+    }
+
+    function renderCurrentSlide() {
+      const slide = currentSlides[currentSlideIndex];
+      if (!slide) return;
+      document.getElementById("slideCounterBadge").textContent = `Slide ${currentSlideIndex + 1} / ${currentSlides.length}`;
