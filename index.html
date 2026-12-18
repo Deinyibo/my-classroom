@@ -3085,3 +3085,489 @@ ${generatedPack.notes}`;
     }
 
     function renderAssignmentsList() {
+      const el = document.getElementById("assignmentsList");
+      if (!el) return;
+      if (assignmentsList.length === 0) {
+        el.innerHTML = `<p class="text-slate-400">No assignments posted yet.</p>`;
+        return;
+      }
+      el.innerHTML = assignmentsList.map((a) => `
+        <div class="rounded-xl bg-slate-800/80 border border-slate-700 p-4 space-y-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <h4 class="font-bold text-white">${a.title}</h4>
+            <span class="text-[11px] text-amber-300">Due: ${a.due_date}</span>
+          </div>
+          <p class="text-slate-300 text-xs">${a.description || "Follow the teacher's instructions."}</p>
+          <div class="flex gap-2 pt-1">
+            <input id="sub-input-${a.id}" type="text" placeholder="Type your response or paste link..."
+              class="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
+            <button type="button" onclick="submitAssignmentResponse('${a.id}')"
+              class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-semibold">
+              Submit
+            </button>
+          </div>
+          ${(a.submissions && a.submissions.length > 0 && isHost) ? `
+            <div class="pt-2 border-t border-slate-700/70 space-y-1">
+              <p class="text-[11px] font-semibold text-emerald-300">Submissions (${a.submissions.length})</p>
+              ${a.submissions.map((s) => `<p class="text-[11px] text-slate-300"><strong>${s.student}</strong> (${s.time}): ${s.answer}</p>`).join("")}
+            </div>` : ""}
+        </div>`).join("");
+    }
+
+    // ==================== SESSION HISTORY (CHAT LOG & WHITEBOARD SNAPSHOTS) ====================
+    function loadSessionHistory() {
+      try {
+        const c = localStorage.getItem(`chatlog_${currentRoomCode}`);
+        if (c) chatHistoryLog = JSON.parse(c);
+        const s = localStorage.getItem(`snaps_${currentRoomCode}`);
+        if (s) boardSnapshots = JSON.parse(s);
+      } catch (_) {}
+    }
+
+    function persistSessionHistory() {
+      if (!currentRoomCode) return;
+      try {
+        localStorage.setItem(`chatlog_${currentRoomCode}`, JSON.stringify(chatHistoryLog.slice(-300)));
+        localStorage.setItem(`snaps_${currentRoomCode}`, JSON.stringify(boardSnapshots.slice(0, 10)));
+      } catch (_) {}
+    }
+
+    function saveBoardSnapshot() {
+      if (!canvas) return;
+      const snap = {
+        id: String(Date.now()),
+        label: `Snapshot ${boardSnapshots.length + 1}`,
+        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        dataUrl: canvas.toDataURL("image/png")
+      };
+      boardSnapshots.unshift(snap);
+      persistSessionHistory();
+      channel?.send({ type: "broadcast", event: "boardSnapshotSync", payload: { snapshot: snap, by: myName } });
+      showToast("Whiteboard snapshot saved to Session History.", "indigo");
+    }
+
+    function openHistoryModal() {
+      document.getElementById("historyModal").classList.remove("hidden");
+      const snapsGrid = document.getElementById("snapshotsGrid");
+      const chatEl = document.getElementById("historyChatBox");
+      if (snapsGrid) {
+        snapsGrid.innerHTML = boardSnapshots.length === 0
+          ? `<p class="col-span-2 text-slate-400">No whiteboard snapshots saved yet.</p>`
+          : boardSnapshots.map((s) => `
+            <div class="rounded-xl bg-slate-800/80 border border-slate-700 overflow-hidden">
+              <img src="${s.dataUrl}" alt="${s.label}" class="w-full h-32 object-cover bg-white" />
+              <div class="px-3 py-1.5 flex items-center justify-between text-[11px]">
+                <span class="font-semibold text-white">${s.label}</span>
+                <span class="text-slate-400">${s.time}</span>
+              </div>
+            </div>`).join("");
+      }
+      if (chatEl) {
+        chatEl.innerHTML = chatHistoryLog.length === 0
+          ? `<p class="text-slate-400">No chat messages recorded yet.</p>`
+          : chatHistoryLog.map((m) => `<p><span class="text-emerald-400 font-semibold">${m.sender}</span> <span class="text-slate-500">[${m.time}]</span>: ${m.text}</p>`).join("");
+      }
+    }
+
+    function closeHistoryModal() {
+      document.getElementById("historyModal").classList.add("hidden");
+    }
+
+    function exportChatLogTXT() {
+      const lines = chatHistoryLog.map((m) => `[${m.time}] ${m.sender}: ${m.text}`);
+      const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8;" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `${currentRoomCode || "classroom"}-chat.txt`;
+      link.click();
+    }
+
+    // ==================== EXAM / TEST & MALPRACTICE CHECK ====================
+    function openExamModal() {
+      document.getElementById("examModal").classList.remove("hidden");
+      const hostTabs = document.getElementById("examHostTabs");
+      const exportBtn = document.getElementById("exportExamCsvBtn");
+      const studentPanel = document.getElementById("examStudentInfoPanel");
+
+      if (isHost) {
+        hostTabs.classList.remove("hidden");
+        exportBtn.classList.remove("hidden");
+        studentPanel.classList.add("hidden");
+        switchExamTab("builder");
+        renderExamBuilderList();
+        renderMalpracticeLogs();
+        renderExamResults();
+      } else {
+        hostTabs.classList.add("hidden");
+        exportBtn.classList.add("hidden");
+        document.getElementById("examBuilderPanel").classList.add("hidden");
+        document.getElementById("examMonitorPanel").classList.add("hidden");
+        document.getElementById("examResultsPanel").classList.add("hidden");
+        studentPanel.classList.remove("hidden");
+        const msg = document.getElementById("examStudentStatusMsg");
+        const resumeBtn = document.getElementById("resumeExamBtn");
+        if (activeExam && studentExamInProgress) {
+          msg.textContent = `Active exam: ${activeExam.title} (${activeExam.durationMin} mins)`;
+          resumeBtn.classList.remove("hidden");
+        } else {
+          msg.textContent = "No exam is currently active in this classroom.";
+          resumeBtn.classList.add("hidden");
+        }
+      }
+    }
+
+    function closeExamModal() {
+      document.getElementById("examModal").classList.add("hidden");
+    }
+
+    function switchExamTab(tab) {
+      const panels = {
+        builder: document.getElementById("examBuilderPanel"),
+        monitor: document.getElementById("examMonitorPanel"),
+        results: document.getElementById("examResultsPanel")
+      };
+      const btns = {
+        builder: document.getElementById("examTabBuilderBtn"),
+        monitor: document.getElementById("examTabMonitorBtn"),
+        results: document.getElementById("examTabResultsBtn")
+      };
+      Object.keys(panels).forEach((k) => {
+        panels[k].classList.toggle("hidden", k !== tab);
+        btns[k].className = k === tab
+          ? "rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold"
+          : "rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs font-semibold";
+      });
+    }
+
+    function addExamQuestion() {
+      if (!isHost) return;
+      const q = document.getElementById("examQText").value.trim();
+      const opts = [
+        document.getElementById("examOptA").value.trim(),
+        document.getElementById("examOptB").value.trim(),
+        document.getElementById("examOptC").value.trim(),
+        document.getElementById("examOptD").value.trim()
+      ];
+      const correctIndex = Number(document.getElementById("examCorrectOpt").value) || 0;
+      if (!q || opts.some((o) => !o)) {
+        showToast("Enter the question and all 4 options.", "rose");
+        return;
+      }
+      examDraftQuestions.push({ id: "q-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5), question: q, options: opts, correctIndex });
+      document.getElementById("examQText").value = "";
+      document.getElementById("examOptA").value = "";
+      document.getElementById("examOptB").value = "";
+      document.getElementById("examOptC").value = "";
+      document.getElementById("examOptD").value = "";
+      renderExamBuilderList();
+    }
+
+    function importQuestionsFromLessonPack() {
+      if (!isHost || !generatedPack || !Array.isArray(generatedPack.objectiveQuestions)) {
+        showToast("Generate or load an AI Lesson Pack first.", "amber");
+        return;
+      }
+      let added = 0;
+      generatedPack.objectiveQuestions.forEach((oq) => {
+        const opts = Array.isArray(oq.options) ? oq.options.slice(0, 4) : [];
+        if (oq.question && opts.length >= 2) {
+          const ansLetter = String(oq.answer || "A").trim().toUpperCase()[0];
+          const idx = Math.max(0, Math.min(opts.length - 1, ["A", "B", "C", "D"].indexOf(ansLetter)));
+          examDraftQuestions.push({ id: "q-" + Date.now() + "-" + added, question: oq.question, options: opts, correctIndex: idx });
+          added++;
+        }
+      });
+      renderExamBuilderList();
+      showToast(`Imported ${added} objective questions from AI Lesson Pack.`, "emerald");
+    }
+
+    function removeExamDraftQuestion(qId) {
+      examDraftQuestions = examDraftQuestions.filter((x) => x.id !== qId);
+      renderExamBuilderList();
+    }
+
+    function renderExamBuilderList() {
+      const list = document.getElementById("examBuilderList");
+      const countEl = document.getElementById("examQCount");
+      if (countEl) countEl.textContent = String(examDraftQuestions.length);
+      if (!list) return;
+      if (examDraftQuestions.length === 0) {
+        list.innerHTML = `<p class="text-xs text-slate-400">No questions added yet.</p>`;
+        return;
+      }
+      list.innerHTML = examDraftQuestions.map((q, i) => `
+        <div class="flex items-start justify-between gap-2 rounded-xl bg-slate-800/80 border border-slate-700 p-3 text-xs">
+          <div>
+            <p class="font-semibold text-white">${i + 1}. ${q.question}</p>
+            <p class="text-slate-400 mt-0.5">Correct: <span class="text-emerald-300 font-semibold">${q.options[q.correctIndex] || "A"}</span></p>
+          </div>
+          <button type="button" onclick="removeExamDraftQuestion('${q.id}')" class="rounded bg-rose-600/80 hover:bg-rose-600 px-2 py-0.5 text-[10px] text-white shrink-0">Remove</button>
+        </div>`).join("");
+    }
+
+    function launchExamToRoom() {
+      if (!isHost) return;
+      const title = document.getElementById("examTitleInput").value.trim() || `${currentSubject} Test`;
+      const durationMin = Math.max(1, Number(document.getElementById("examDurationInput").value) || 15);
+      const strikeLimit = Math.max(1, Number(document.getElementById("examStrikeLimitInput").value) || 3);
+      const requireFullscreen = document.getElementById("examRequireFullscreen").checked;
+      const shuffle = document.getElementById("examShuffleToggle").checked;
+
+      if (examDraftQuestions.length === 0) {
+        showToast("Add at least 1 question before launching.", "rose");
+        return;
+      }
+
+      activeExam = {
+        id: "exam-" + Date.now(),
+        title,
+        durationMin,
+        strikeLimit,
+        requireFullscreen,
+        shuffle,
+        questions: examDraftQuestions
+      };
+      document.getElementById("endExamBtn")?.classList.remove("hidden");
+      channel?.send({ type: "broadcast", event: "examLaunch", payload: activeExam });
+      showToast(`Launched "${title}" live to the classroom!`, "emerald");
+      switchExamTab("monitor");
+    }
+
+    function endExamForRoom() {
+      if (!isHost) return;
+      channel?.send({ type: "broadcast", event: "examEnd", payload: {} });
+      activeExam = null;
+      document.getElementById("endExamBtn")?.classList.add("hidden");
+      showToast("Exam ended for all students.", "amber");
+    }
+
+    function shuffleArray(arr) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function prepareStudentExam(exam) {
+      studentExamAnswers = {};
+      studentStrikes = 0;
+      studentExamInProgress = true;
+      examBaselineWidth = window.innerWidth;
+
+      let qs = exam.questions.map((q) => {
+        const indexedOpts = q.options.map((text, idx) => ({ text, isCorrect: idx === q.correctIndex }));
+        const finalOpts = exam.shuffle ? shuffleArray(indexedOpts) : indexedOpts;
+        return { id: q.id, question: q.question, options: finalOpts };
+      });
+      studentExamQuestions = exam.shuffle ? shuffleArray(qs) : qs;
+      openActiveExamTakeOverlay();
+    }
+
+    function openActiveExamTakeOverlay() {
+      if (!activeExam || !studentExamInProgress) return;
+      closeExamModal();
+      const overlay = document.getElementById("activeExamOverlay");
+      overlay.classList.remove("hidden");
+      document.getElementById("takeExamTitle").textContent = activeExam.title;
+      document.getElementById("takeExamStrikesBadge").textContent = `Strikes: ${studentStrikes} / ${activeExam.strikeLimit}`;
+
+      if (activeExam.requireFullscreen && overlay.requestFullscreen) {
+        overlay.requestFullscreen().catch(() => {});
+      }
+
+      const body = document.getElementById("takeExamBody");
+      body.innerHTML = studentExamQuestions.map((q, qi) => `
+        <div class="rounded-xl bg-slate-900 border border-slate-800 p-4 space-y-2.5">
+          <p class="font-semibold text-sm text-white">${qi + 1}. ${q.question}</p>
+          <div class="space-y-1.5">
+            ${q.options.map((opt, oi) => `
+              <label class="flex items-center gap-2.5 rounded-lg bg-slate-800/70 hover:bg-slate-800 border border-slate-700/70 px-3 py-2 text-xs text-slate-200 cursor-pointer">
+                <input type="radio" name="exam-q-${q.id}" value="${oi}" onchange="studentExamAnswers['${q.id}'] = ${oi}" class="accent-emerald-500" />
+                <span>${opt.text}</span>
+              </label>`).join("")}
+          </div>
+        </div>`).join("");
+
+      startExamTimer(activeExam.durationMin * 60);
+      attachMalpracticeMonitors();
+    }
+
+    function startExamTimer(seconds) {
+      clearInterval(examTimerInterval);
+      examRemainingSec = seconds;
+      const badge = document.getElementById("takeExamTimerBadge");
+      const tick = () => {
+        const m = String(Math.floor(examRemainingSec / 60)).padStart(2, "0");
+        const s = String(examRemainingSec % 60).padStart(2, "0");
+        if (badge) badge.textContent = `${m}:${s}`;
+        if (examRemainingSec <= 0) {
+          clearInterval(examTimerInterval);
+          submitStudentExam("Auto-Submitted (Time Up)");
+          return;
+        }
+        examRemainingSec -= 1;
+      };
+      tick();
+      examTimerInterval = setInterval(tick, 1000);
+    }
+
+    function recordMalpracticeViolation(type) {
+      if (!studentExamInProgress || isHost || !activeExam) return;
+      studentStrikes += 1;
+      const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      const badge = document.getElementById("takeExamStrikesBadge");
+      if (badge) badge.textContent = `Strikes: ${studentStrikes} / ${activeExam.strikeLimit}`;
+
+      channel?.send({
+        type: "broadcast",
+        event: "malpracticeAlert",
+        payload: { id: "mp-" + Date.now(), student: myName, type, time: timeStr, strikes: studentStrikes }
+      });
+
+      showToast(`Warning (${studentStrikes}/${activeExam.strikeLimit}): ${type}`, "rose");
+
+      if (studentStrikes >= activeExam.strikeLimit) {
+        submitStudentExam("Force-Submitted (Max Strikes)");
+      }
+    }
+
+    function onExamVisibilityChange() {
+      if (document.hidden && studentExamInProgress) recordMalpracticeViolation("Switched tab or minimized window");
+    }
+    function onExamWindowBlur() {
+      if (studentExamInProgress) recordMalpracticeViolation("Window lost focus");
+    }
+    function onExamFullscreenChange() {
+      if (!document.fullscreenElement && studentExamInProgress && activeExam?.requireFullscreen) {
+        recordMalpracticeViolation("Exited fullscreen mode");
+      }
+    }
+    function onExamResizeCheck() {
+      if (studentExamInProgress && Math.abs(window.innerWidth - examBaselineWidth) > 220) {
+        examBaselineWidth = window.innerWidth;
+        recordMalpracticeViolation("Split-screen / window resize detected");
+      }
+    }
+    function onExamBlockCopyPaste(e) {
+      if (studentExamInProgress) {
+        e.preventDefault();
+        recordMalpracticeViolation("Copy / Paste / Right-click attempt");
+      }
+    }
+
+    function attachMalpracticeMonitors() {
+      document.addEventListener("visibilitychange", onExamVisibilityChange);
+      window.addEventListener("blur", onExamWindowBlur);
+      document.addEventListener("fullscreenchange", onExamFullscreenChange);
+      window.addEventListener("resize", onExamResizeCheck);
+      document.addEventListener("copy", onExamBlockCopyPaste);
+      document.addEventListener("cut", onExamBlockCopyPaste);
+      document.addEventListener("paste", onExamBlockCopyPaste);
+      document.addEventListener("contextmenu", onExamBlockCopyPaste);
+    }
+
+    function detachMalpracticeMonitors() {
+      document.removeEventListener("visibilitychange", onExamVisibilityChange);
+      window.removeEventListener("blur", onExamWindowBlur);
+      document.removeEventListener("fullscreenchange", onExamFullscreenChange);
+      window.removeEventListener("resize", onExamResizeCheck);
+      document.removeEventListener("copy", onExamBlockCopyPaste);
+      document.removeEventListener("cut", onExamBlockCopyPaste);
+      document.removeEventListener("paste", onExamBlockCopyPaste);
+      document.removeEventListener("contextmenu", onExamBlockCopyPaste);
+    }
+
+    function submitStudentExam(statusLabel) {
+      if (!studentExamInProgress) return;
+      studentExamInProgress = false;
+      clearInterval(examTimerInterval);
+      detachMalpracticeMonitors();
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+
+      let score = 0;
+      const total = studentExamQuestions.length;
+      studentExamQuestions.forEach((q) => {
+        const chosen = studentExamAnswers[q.id];
+        if (typeof chosen === "number" && q.options[chosen]?.isCorrect) score += 1;
+      });
+
+      const result = {
+        id: "res-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5),
+        student: myName,
+        score,
+        total,
+        strikes: studentStrikes,
+        status: statusLabel || "Submitted",
+        submittedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      };
+
+      channel?.send({ type: "broadcast", event: "examSubmission", payload: result });
+      document.getElementById("activeExamOverlay").classList.add("hidden");
+      showToast(`Exam ${statusLabel}. Score: ${score}/${total}`, "emerald");
+    }
+
+    function renderMalpracticeLogs() {
+      const list = document.getElementById("malpracticeLogList");
+      const badge = document.getElementById("malpracticeAlertBadge");
+      if (badge) badge.textContent = String(malpracticeLogs.length);
+      if (!list) return;
+      if (malpracticeLogs.length === 0) {
+        list.innerHTML = `<p class="text-slate-400">No malpractice alerts recorded yet.</p>`;
+        return;
+      }
+      list.innerHTML = malpracticeLogs.map((l) => `
+        <div class="flex items-center justify-between gap-2 rounded-xl bg-rose-950/40 border border-rose-500/40 px-3.5 py-2">
+          <div>
+            <span class="font-semibold text-white">${l.student}</span>
+            <span class="text-rose-300 ml-1">— ${l.type}</span>
+          </div>
+          <span class="text-[11px] text-amber-300 shrink-0">Strike ${l.strikes} • ${l.time}</span>
+        </div>`).join("");
+    }
+
+    function renderExamResults() {
+      const tbody = document.getElementById("examResultsTableBody");
+      if (!tbody) return;
+      if (examResults.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-slate-400">No submissions yet.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = examResults.map((r) => `
+        <tr>
+          <td class="py-2 pr-3 font-medium text-white">${r.student}</td>
+          <td class="py-2 pr-3 font-mono text-emerald-300">${r.score} / ${r.total}</td>
+          <td class="py-2 pr-3 font-mono ${r.strikes > 0 ? 'text-rose-300' : 'text-slate-400'}">${r.strikes}</td>
+          <td class="py-2 pr-3">${r.status}</td>
+          <td class="py-2 pr-3 font-mono text-slate-400">${r.submittedAt}</td>
+          <td class="py-2">
+            ${userRole === "admin" ? `<button type="button" onclick="deleteExamResult('${r.id}')" class="rounded bg-rose-600/80 hover:bg-rose-600 px-2 py-0.5 text-[10px] text-white">Delete</button>` : "—"}
+          </td>
+        </tr>`).join("");
+    }
+
+    function deleteExamResult(id) {
+      if (userRole !== "admin") return;
+      examResults = examResults.filter((x) => x.id !== id);
+      renderExamResults();
+      showToast("Exam result deleted.", "rose");
+    }
+
+    function exportExamResultsCSV() {
+      const header = ["Student", "Score", "Total", "Strikes", "Status", "Submitted"];
+      const lines = [header.join(",")].concat(
+        examResults.map((r) => [r.student, r.score, r.total, r.strikes, r.status, r.submittedAt].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+      );
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `${currentRoomCode || "classroom"}-exam-results.csv`;
+      link.click();
+      showToast("Exam results exported as CSV.", "emerald");
+    }
+  </script>
+</body>
+</html>
