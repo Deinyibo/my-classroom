@@ -2445,3 +2445,643 @@ ${generatedPack.notes}`;
     function setTool(nextTool) {
       tool = nextTool;
       document.getElementById("penBtn").className = tool === "pen" ? "rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold" : "rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs";
+      document.getElementById("eraserBtn").className = tool === "eraser" ? "rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold" : "rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs";
+    }
+
+    function getNormCoords(e) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
+    }
+
+    function startDraw(e) {
+      if (!isHost && !allowGuestBoard) return;
+      drawing = true;
+      const pt = getNormCoords(e);
+      lastNormX = pt.x; lastNormY = pt.y;
+      moveDraw(e);
+    }
+
+    function moveDraw(e) {
+      if (!drawing || (!isHost && !allowGuestBoard)) return;
+      const pt = getNormCoords(e);
+      const strokeData = {
+        x0: lastNormX, y0: lastNormY, x1: pt.x, y1: pt.y,
+        color: tool === "eraser" ? "#ffffff" : document.getElementById("colorPicker").value,
+        size: Number(document.getElementById("sizePicker").value) * (tool === "eraser" ? 3 : 1)
+      };
+      strokeHistory.push(strokeData);
+      drawSegmentFromNorm(strokeData);
+      channel?.send({ type: "broadcast", event: "draw", payload: strokeData });
+      lastNormX = pt.x; lastNormY = pt.y;
+    }
+
+    function endDraw() { drawing = false; lastNormX = null; lastNormY = null; }
+
+    function drawSegmentFromNorm(d) {
+      if (!ctx || !canvas) return;
+      ctx.save();
+      ctx.strokeStyle = d.color;
+      ctx.lineWidth = d.size;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(d.x0 * canvas.width, d.y0 * canvas.height);
+      ctx.lineTo(d.x1 * canvas.width, d.y1 * canvas.height);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function downloadBoardImage() {
+      if (!canvas) return;
+      const link = document.createElement("a");
+      link.download = `${currentRoomCode || "classroom"}-whiteboard.png`;
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+    }
+
+    function clearBoard(broadcastIt) {
+      if (broadcastIt && !isHost) return;
+      if (!ctx || !canvas) return;
+      strokeHistory.length = 0;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (broadcastIt) channel?.send({ type: "broadcast", event: "clearBoard", payload: {} });
+    }
+
+    // ==================== VIDEO, ZOOM, FLIP & AUDIO ====================
+    function updateCount() {
+      document.getElementById("countBadge").textContent = (document.querySelectorAll("[data-peer-tile]").length + 1) + " / 6";
+    }
+
+    function addOrUpdateVideo(peerId, stream, labelName) {
+      let tile = document.getElementById("tile-" + peerId);
+      if (!tile) {
+        tile = document.createElement("div");
+        tile.id = "tile-" + peerId;
+        tile.setAttribute("data-peer-tile", peerId);
+        tile.className = "relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden min-h-[190px] transition-all";
+        const vid = document.createElement("video");
+        vid.id = "vid-" + peerId; vid.autoplay = true; vid.playsInline = true; vid.muted = false; vid.volume = 1.0;
+        vid.className = "w-full h-full object-cover";
+        const topRight = document.createElement("div");
+        topRight.className = "absolute top-2 right-2 flex items-center gap-1.5";
+        const speakBadge = document.createElement("span");
+        speakBadge.id = "speaking-" + peerId; speakBadge.textContent = "Speaking";
+        speakBadge.className = "hidden rounded bg-emerald-500 text-slate-950 font-bold px-2 py-0.5 text-[10px]";
+        const pinBtn = document.createElement("button");
+        pinBtn.type = "button"; pinBtn.textContent = "Pin"; pinBtn.onclick = () => toggleSpotlight(peerId);
+        pinBtn.className = "rounded bg-black/65 hover:bg-black/85 px-2 py-0.5 text-[10px] text-slate-200";
+        topRight.appendChild(speakBadge);
+        topRight.appendChild(pinBtn);
+        if (isHost) {
+          const kickBtn = document.createElement("button");
+          kickBtn.type = "button"; kickBtn.textContent = "Remove"; kickBtn.onclick = () => kickGuest(peerId);
+          kickBtn.className = "rounded bg-rose-600/85 hover:bg-rose-600 px-2 py-0.5 text-[10px] text-white";
+          topRight.appendChild(kickBtn);
+        }
+        const badge = document.createElement("div");
+        badge.id = "label-" + peerId;
+        badge.className = "absolute bottom-2 left-2 bg-black/75 px-2.5 py-1 rounded text-xs";
+        tile.appendChild(vid); tile.appendChild(topRight); tile.appendChild(badge);
+        document.getElementById("videoGrid").appendChild(tile);
+      }
+      const vidEl = document.getElementById("vid-" + peerId);
+      vidEl.srcObject = stream; vidEl.muted = false; vidEl.volume = 1.0;
+      const audioTracks = stream.getAudioTracks();
+      audioTracks.forEach((t) => { t.enabled = true; });
+      vidEl.play().catch(() => {});
+      startAudioMonitor(peerId, stream, false);
+      document.getElementById("label-" + peerId).textContent = labelName + (audioTracks.length > 0 ? " 🔊" : " (no mic)");
+      updateCount();
+      if (spotlightTarget === peerId || activeScreenSharer === peerId) renderFeaturedStage();
+    }
+
+    function unmuteIncomingAudio() {
+      document.querySelectorAll("[data-peer-tile] video").forEach((vidEl) => {
+        vidEl.muted = false; vidEl.volume = 1.0;
+        vidEl.srcObject?.getAudioTracks().forEach((t) => { t.enabled = true; });
+        vidEl.play().catch(() => {});
+      });
+      document.getElementById("unmuteAudioBtn").textContent = "Audio Unmuted ✓";
+    }
+
+    function removeVideo(peerId) {
+      stopAudioMonitor(peerId);
+      document.getElementById("tile-" + peerId)?.remove();
+      updateCount();
+    }
+
+    function toggleMic() {
+      const track = localStream?.getAudioTracks()[0];
+      if (!track) return;
+      track.enabled = !track.enabled;
+      document.getElementById("micBtn").textContent = track.enabled ? "Mic: On" : "Mic: Muted";
+      if (track.enabled) document.getElementById("guestNotice").classList.add("hidden");
+    }
+
+    function toggleCam() {
+      const track = localStream?.getVideoTracks()[0];
+      if (!track) return;
+      track.enabled = !track.enabled;
+      document.getElementById("camBtn").textContent = track.enabled ? "Camera: On" : "Camera: Off";
+    }
+
+    async function flipCamera() {
+      const nextFacing = currentFacingMode === "user" ? "environment" : "user";
+      try {
+        const newCamStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: nextFacing } }, audio: false });
+        const newVideoTrack = newCamStream.getVideoTracks()[0];
+        if (!newVideoTrack) return;
+        const oldVideoTrack = localStream?.getVideoTracks()[0];
+        if (oldVideoTrack) { localStream.removeTrack(oldVideoTrack); oldVideoTrack.stop(); }
+        localStream.addTrack(newVideoTrack);
+        Object.values(calls).forEach((call) => {
+          const sender = call.peerConnection?.getSenders().find((s) => s.track?.kind === "video");
+          if (sender) sender.replaceTrack(newVideoTrack);
+        });
+        if (!isSharing) {
+          const localVid = document.getElementById("localVideo");
+          localVid.srcObject = localStream; localVid.play().catch(() => {});
+        }
+        currentFacingMode = nextFacing;
+        zoomIndex = 0;
+        applyZoomToLocal();
+        document.getElementById("flipCamBtn").textContent = currentFacingMode === "environment" ? "Front Camera" : "Rear Camera";
+      } catch (err) { setPeerDebug("Couldn't switch camera: " + (err.message || err.name)); }
+    }
+
+    async function cycleZoom() {
+      zoomIndex = (zoomIndex + 1) % ZOOM_LEVELS.length;
+      await applyZoomToLocal();
+    }
+
+    async function applyZoomToLocal() {
+      const zoomVal = ZOOM_LEVELS[zoomIndex];
+      const zoomBtn = document.getElementById("zoomBtn");
+      if (zoomBtn) zoomBtn.textContent = `Zoom: ${zoomVal}x`;
+      const localVid = document.getElementById("localVideo");
+      if (localVid) localVid.style.transform = zoomVal > 1 ? `scale(${zoomVal})` : "";
+      if (spotlightTarget === "local" || activeScreenSharer === "local") renderFeaturedStage();
+      const videoTrack = localStream?.getVideoTracks()[0];
+      if (videoTrack && typeof videoTrack.getCapabilities === "function") {
+        try {
+          const caps = videoTrack.getCapabilities();
+          if (caps.zoom) {
+            const clamped = Math.min(caps.zoom.max, Math.max(caps.zoom.min, zoomVal));
+            await videoTrack.applyConstraints({ advanced: [{ zoom: clamped }] });
+          }
+        } catch (_) {}
+      }
+    }
+
+    async function toggleShare() {
+      if (!isHost && !allowGuestShare && !isSharing) { alert("The Host has disabled guest screen sharing."); return; }
+      if (!isSharing) {
+        try {
+          try { screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }); }
+          catch (_) { screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true }); }
+          const screenTrack = screenStream.getVideoTracks()[0];
+          const shareAudioTrack = screenStream.getAudioTracks()[0];
+          Object.values(calls).forEach((call) => {
+            const pc = call.peerConnection; if (!pc) return;
+            const vs = pc.getSenders().find((s) => s.track?.kind === "video");
+            if (vs && screenTrack) vs.replaceTrack(screenTrack);
+            if (shareAudioTrack) {
+              const as = pc.getSenders().find((s) => s.track?.kind === "audio");
+              if (as) as.replaceTrack(shareAudioTrack);
+            }
+          });
+          document.getElementById("localVideo").srcObject = screenStream;
+          document.getElementById("shareBtn").textContent = "Stop Share";
+          isSharing = true; setFeaturedScreen("local");
+          channel?.send({ type: "broadcast", event: "screenShareState", payload: { sharing: true, peerId: myPeerId, name: myName } });
+          screenTrack.onended = () => stopShare();
+        } catch (_) {}
+      } else { stopShare(); }
+    }
+
+    function stopShare() {
+      const camTrack = localStream?.getVideoTracks()[0];
+      const micTrack = localStream?.getAudioTracks()[0];
+      if (screenStream) { screenStream.getTracks().forEach((t) => t.stop()); screenStream = null; }
+      Object.values(calls).forEach((call) => {
+        const pc = call.peerConnection; if (!pc) return;
+        const vs = pc.getSenders().find((s) => s.track?.kind === "video");
+        if (vs) vs.replaceTrack(camTrack || null);
+        const as = pc.getSenders().find((s) => s.track?.kind === "audio");
+        if (as && micTrack) as.replaceTrack(micTrack);
+      });
+      document.getElementById("localVideo").srcObject = localStream;
+      document.getElementById("shareBtn").textContent = "Share Screen";
+      isSharing = false;
+      if (activeScreenSharer === "local") setFeaturedScreen(null);
+      channel?.send({ type: "broadcast", event: "screenShareState", payload: { sharing: false, peerId: myPeerId, name: myName } });
+    }
+
+    function toggleHand() {
+      handRaised = !handRaised;
+      document.getElementById("handBtn").textContent = handRaised ? "Lower Hand" : "Raise Hand";
+      setHandBadge("local", handRaised, myName);
+      channel?.send({ type: "broadcast", event: "hand", payload: { peerId: myPeerId, raised: handRaised, name: myName } });
+    }
+
+    function setHandBadge(who, raised, senderName) {
+      const key = who === "local" ? (myPeerId || "local") : who;
+      const personLabel = who === "local" ? myName : (senderName || peerNames[who] || "Guest");
+      if (raised) raisedHandsMap[key] = personLabel; else delete raisedHandsMap[key];
+      renderHandsQueue();
+      const el = who === "local" ? document.getElementById("localLabel") : document.getElementById("label-" + who);
+      if (el) el.textContent = el.textContent.replace(" ✋", "") + (raised ? " ✋" : "");
+    }
+
+    function renderHandsQueue() {
+      const box = document.getElementById("handsQueueBox");
+      const list = document.getElementById("handsQueueList");
+      const entries = Object.entries(raisedHandsMap);
+      if (entries.length === 0) { box.classList.add("hidden"); list.innerHTML = ""; return; }
+      box.classList.remove("hidden"); list.innerHTML = "";
+      entries.forEach(([id, label]) => {
+        const chip = document.createElement("button");
+        chip.type = "button"; chip.textContent = `✋ ${label}`;
+        chip.className = "rounded-full bg-amber-500/20 border border-amber-400/40 px-2.5 py-0.5 text-[11px] text-amber-100 hover:bg-amber-500/30";
+        chip.onclick = () => toggleSpotlight(id === myPeerId || id === "local" ? "local" : id);
+        list.appendChild(chip);
+      });
+    }
+
+    function sendChat(e) {
+      e.preventDefault();
+      const input = document.getElementById("chatInput");
+      const text = input.value.trim();
+      if (!text) return;
+      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const msgId = "msg-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+      appendChat(myName, text, time, msgId);
+      channel?.send({ type: "broadcast", event: "chat", payload: { sender: myName, text, time, msgId } });
+      input.value = "";
+    }
+
+    function appendChat(sender, text, time, msgId) {
+      const box = document.getElementById("chatBox");
+      const id = msgId || ("msg-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6));
+      const item = document.createElement("div");
+      item.id = id;
+      item.className = "bg-slate-800 rounded-lg p-2 space-y-1.5";
+      const header = document.createElement("div");
+      header.className = "flex justify-between text-[11px] text-slate-400";
+      header.innerHTML = `<span class="text-emerald-400 font-semibold">${sender}</span><span>${time}</span>`;
+      const body = document.createElement("p");
+      body.className = "text-slate-200 break-words whitespace-pre-wrap";
+      body.textContent = text;
+      const reactRow = document.createElement("div");
+      reactRow.className = "flex items-center gap-1 pt-0.5 flex-wrap";
+      ["👍", "❤️", "😂"].forEach((emoji) => {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.setAttribute("data-react-emoji", emoji);
+        pill.setAttribute("data-react-count", "0");
+        pill.textContent = emoji;
+        pill.className = "rounded-full bg-slate-900/80 hover:bg-slate-700 border border-slate-700/70 px-1.5 py-0.5 text-[11px] text-slate-300";
+        pill.onclick = () => reactToMessage(id, emoji);
+        reactRow.appendChild(pill);
+      });
+      item.appendChild(header); item.appendChild(body); item.appendChild(reactRow);
+      box.appendChild(item);
+      box.scrollTop = box.scrollHeight;
+      chatHistoryLog.push({ sender, text, time });
+      persistSessionHistory();
+    }
+
+    function reactToMessage(msgId, emoji) {
+      const reactorId = myPeerId || "local";
+      applyReactionToMessage(msgId, emoji, reactorId, true);
+      channel?.send({ type: "broadcast", event: "chatReaction", payload: { msgId, emoji, reactorId } });
+    }
+
+    function applyReactionToMessage(msgId, emoji, reactorId, isLocalClick) {
+      const msgEl = document.getElementById(msgId);
+      if (!msgEl) return;
+      const pill = msgEl.querySelector(`[data-react-emoji="${emoji}"]`);
+      if (!pill) return;
+      let count = Number(pill.getAttribute("data-react-count") || "0") + 1;
+      pill.setAttribute("data-react-count", String(count));
+      pill.textContent = `${emoji} ${count}`;
+      if (isLocalClick) pill.classList.add("border-emerald-500/60", "text-emerald-200");
+    }
+
+    // ==================== TOAST NOTIFICATIONS ====================
+    function showToast(message, tone = "emerald") {
+      const container = document.getElementById("toastContainer");
+      if (!container) return;
+      const colors = {
+        emerald: "border-emerald-500/50 bg-slate-900/95 text-emerald-200",
+        amber: "border-amber-500/50 bg-slate-900/95 text-amber-200",
+        indigo: "border-indigo-500/50 bg-slate-900/95 text-indigo-200",
+        rose: "border-rose-500/50 bg-slate-900/95 text-rose-200"
+      };
+      const el = document.createElement("div");
+      el.className = `pointer-events-auto rounded-xl border px-3.5 py-2 text-xs shadow-xl transition-all duration-300 ${colors[tone] || colors.emerald}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 300); }, 3200);
+    }
+
+    // ==================== DATA SAVER (DEFAULT) / AUDIO ONLY / HD ====================
+    function getVideoConstraintsForMode() {
+      if (dataMode === "audio_only") return false;
+      if (dataMode === "hd") {
+        return { facingMode: { ideal: currentFacingMode }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+      }
+      // Default: data_saver — clear voice preserved, lightweight video
+      return { facingMode: { ideal: currentFacingMode }, width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 18 } };
+    }
+
+    async function cycleDataMode() {
+      const order = ["data_saver", "audio_only", "hd"];
+      dataMode = order[(order.indexOf(dataMode) + 1) % order.length];
+      await applyDataMode();
+    }
+
+    async function applyDataMode() {
+      const btn = document.getElementById("dataModeBtn");
+      const camBtn = document.getElementById("camBtn");
+      const videoTrack = localStream?.getVideoTracks()[0];
+
+      if (dataMode === "audio_only") {
+        if (btn) {
+          btn.textContent = "Mode: Audio Only";
+          btn.className = "rounded-lg bg-amber-600/85 hover:bg-amber-500 border border-amber-400/50 px-3.5 py-2 text-xs sm:text-sm font-medium";
+        }
+        if (videoTrack) videoTrack.enabled = false;
+        if (camBtn) camBtn.textContent = "Camera: Off";
+        document.querySelectorAll("[data-peer-tile] video").forEach((v) => { v.classList.add("opacity-0"); });
+        showToast("Audio Only active: voice & classroom tools stay clear, video paused.", "amber");
+      } else if (dataMode === "data_saver") {
+        if (btn) {
+          btn.textContent = "Mode: Data Saver";
+          btn.className = "rounded-lg bg-emerald-700/80 hover:bg-emerald-600 border border-emerald-500/40 px-3.5 py-2 text-xs sm:text-sm font-medium";
+        }
+        document.querySelectorAll("[data-peer-tile] video").forEach((v) => { v.classList.remove("opacity-0"); });
+        if (videoTrack) {
+          videoTrack.enabled = true;
+          try { await videoTrack.applyConstraints({ width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 18 } }); } catch (_) {}
+        }
+        if (camBtn) camBtn.textContent = "Camera: On";
+        showToast("Data Saver active: clear voice with lightweight video.", "emerald");
+      } else {
+        if (btn) {
+          btn.textContent = "Mode: HD Video";
+          btn.className = "rounded-lg bg-indigo-600 hover:bg-indigo-500 border border-indigo-400/50 px-3.5 py-2 text-xs sm:text-sm font-medium";
+        }
+        document.querySelectorAll("[data-peer-tile] video").forEach((v) => { v.classList.remove("opacity-0"); });
+        if (videoTrack) {
+          videoTrack.enabled = true;
+          try { await videoTrack.applyConstraints({ width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }); } catch (_) {}
+        }
+        if (camBtn) camBtn.textContent = "Camera: On";
+        showToast("HD Video active.", "indigo");
+      }
+    }
+
+    // ==================== ATTENDANCE TRACKING & CSV EXPORT ====================
+    function recordAttendanceJoin(id, name, role) {
+      if (!id) return;
+      const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      if (!attendanceMap[id]) {
+        attendanceMap[id] = { id, name: name || "Guest", role: role || "guest", joinedAt: nowStr, leftAt: "—", status: "Present" };
+      } else {
+        attendanceMap[id].leftAt = "—";
+      }
+      if (sbClient && currentRoomCode) {
+        sbClient.from("attendance").insert({
+          room_code: currentRoomCode,
+          subject: currentSubject,
+          participant_name: name || "Guest",
+          role: role || "guest",
+          status: "Present",
+          joined_at: new Date().toISOString()
+        }).then(() => {}).catch(() => {});
+      }
+      renderAttendanceTable();
+    }
+
+    function recordAttendanceLeave(id) {
+      if (attendanceMap[id]) {
+        attendanceMap[id].leftAt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        renderAttendanceTable();
+      }
+    }
+
+    function openAttendanceModal() {
+      if (!isHost) return;
+      document.getElementById("attendanceModal").classList.remove("hidden");
+      renderAttendanceTable();
+    }
+
+    function closeAttendanceModal() {
+      document.getElementById("attendanceModal").classList.add("hidden");
+    }
+
+    function cycleAttendanceStatus(id) {
+      if (!isHost || !attendanceMap[id]) return;
+      const order = ["Present", "Late", "Excused", "Absent"];
+      const curr = attendanceMap[id].status;
+      attendanceMap[id].status = order[(order.indexOf(curr) + 1) % order.length];
+      renderAttendanceTable();
+      channel?.send({
+        type: "broadcast",
+        event: "attendanceSync",
+        payload: { map: attendanceMap }
+      });
+    }
+
+    function renderAttendanceTable() {
+      const tbody = document.getElementById("attendanceTableBody");
+      const summary = document.getElementById("attendanceSummary");
+      if (!tbody) return;
+      const rows = Object.values(attendanceMap);
+      const presentCount = rows.filter((r) => r.status === "Present").length;
+      const lateCount = rows.filter((r) => r.status === "Late").length;
+      if (summary) summary.innerHTML = `<span>Total: <strong>${rows.length}</strong></span><span>Present: <strong class="text-emerald-300">${presentCount}</strong></span><span>Late: <strong class="text-amber-300">${lateCount}</strong></span>`;
+      if (rows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-slate-400">No attendance entries yet.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map((r) => {
+        const badgeColor = r.status === "Present" ? "text-emerald-300 bg-emerald-500/15"
+          : (r.status === "Late" ? "text-amber-300 bg-amber-500/15"
+          : (r.status === "Absent" ? "text-rose-300 bg-rose-500/15" : "text-indigo-300 bg-indigo-500/15"));
+        return `
+          <tr>
+            <td class="py-2 pr-3 font-medium text-white">${r.name}</td>
+            <td class="py-2 pr-3 uppercase text-[10px] text-slate-400">${r.role}</td>
+            <td class="py-2 pr-3 font-mono">${r.joinedAt}</td>
+            <td class="py-2 pr-3 font-mono">${r.leftAt}</td>
+            <td class="py-2 pr-3"><span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${badgeColor}">${r.status}</span></td>
+            <td class="py-2">
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="cycleAttendanceStatus('${r.id}')" class="rounded bg-slate-800 hover:bg-slate-700 px-2 py-0.5 text-[10px]">
+                  Toggle
+                </button>
+                ${userRole === "admin" ? `
+                <button type="button" onclick="deleteAttendanceEntry('${r.id}')" class="rounded bg-rose-600/80 hover:bg-rose-600 px-2 py-0.5 text-[10px] text-white">
+                  Delete
+                </button>` : ""}
+              </div>
+            </td>
+          </tr>`;
+      }).join("");
+      updateStudentAttendanceBar();
+    }
+
+    function deleteAttendanceEntry(id) {
+      if (userRole !== "admin" || !attendanceMap[id]) return;
+      const entryName = attendanceMap[id].name || "this entry";
+      if (!confirm(`Delete attendance record for ${entryName}?`)) return;
+      delete attendanceMap[id];
+      if (sbClient && currentRoomCode) {
+        sbClient.from("attendance")
+          .delete()
+          .eq("room_code", currentRoomCode)
+          .eq("participant_name", entryName)
+          .then(() => {}).catch(() => {});
+      }
+      renderAttendanceTable();
+      channel?.send({
+        type: "broadcast",
+        event: "attendanceSync",
+        payload: { map: attendanceMap }
+      });
+      showToast(`Deleted attendance record for ${entryName}.`, "rose");
+    }
+
+    function updateStudentAttendanceBar() {
+      const bar = document.getElementById("studentAttendanceBar");
+      if (!bar || isHost) return;
+      const myKey = (myPeerId && attendanceMap[myPeerId]) ? myPeerId : "local";
+      const myRecord = attendanceMap[myKey] || Object.values(attendanceMap).find((r) => r.name === myName);
+      const badge = document.getElementById("myAttendanceStatusBadge");
+      const joinedEl = document.getElementById("myAttendanceJoinedText");
+      const countsEl = document.getElementById("myAttendanceCountsText");
+
+      if (!myRecord) {
+        if (badge) {
+          badge.textContent = "Removed";
+          badge.className = "rounded-full px-2 py-0.5 font-semibold bg-slate-800 text-slate-400";
+        }
+        if (joinedEl) joinedEl.textContent = "Joined: —";
+        if (countsEl) countsEl.textContent = "No active attendance record";
+        return;
+      }
+
+      const status = myRecord.status || "Present";
+      if (badge) {
+        const badgeColor = status === "Present" ? "bg-emerald-500/15 text-emerald-300"
+          : (status === "Late" ? "bg-amber-500/15 text-amber-300"
+          : (status === "Absent" ? "bg-rose-500/15 text-rose-300" : "bg-indigo-500/15 text-indigo-300"));
+        badge.textContent = status;
+        badge.className = `rounded-full px-2 py-0.5 font-semibold ${badgeColor}`;
+      }
+      if (joinedEl) joinedEl.textContent = `Joined: ${myRecord.joinedAt || "—"}`;
+      if (countsEl) {
+        countsEl.textContent = `Present: ${status === "Present" ? 1 : 0} • Late: ${status === "Late" ? 1 : 0} • Excused: ${status === "Excused" ? 1 : 0} • Absent: ${status === "Absent" ? 1 : 0}`;
+      }
+    }
+
+    function exportAttendanceCSV() {
+      const rows = Object.values(attendanceMap);
+      const header = ["Name", "Role", "Joined", "Left", "Status"];
+      const lines = [header.join(",")].concat(
+        rows.map((r) => [r.name, r.role, r.joinedAt, r.leftAt, r.status].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+      );
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `${currentRoomCode || "classroom"}-attendance.csv`;
+      link.click();
+      showToast("Attendance exported as CSV.", "emerald");
+    }
+
+    // ==================== WAITING ROOM / APPROVAL QUEUE ====================
+    function toggleWaitingRoom() {
+      if (!isHost) return;
+      waitingRoomEnabled = !waitingRoomEnabled;
+      document.getElementById("waitingRoomToggleBtn").textContent = waitingRoomEnabled ? "Waiting Room: On" : "Waiting Room: Off";
+      channel?.send({ type: "broadcast", event: "waitingRoomState", payload: { enabled: waitingRoomEnabled } });
+      showToast(waitingRoomEnabled ? "Waiting Room enabled." : "Waiting Room disabled.", "amber");
+    }
+
+    function renderWaitingQueue() {
+      const bar = document.getElementById("waitingQueueBar");
+      const list = document.getElementById("waitingQueueList");
+      const items = Object.values(waitingQueue);
+      if (!bar || !list) return;
+      if (items.length === 0) { bar.classList.add("hidden"); bar.classList.remove("flex"); list.innerHTML = ""; return; }
+      bar.classList.remove("hidden"); bar.classList.add("flex");
+      list.innerHTML = items.map((p) => `
+        <div class="flex items-center gap-1.5 rounded-full bg-slate-900 border border-amber-500/40 px-2.5 py-1 text-[11px]">
+          <span>${p.name} (${p.knockedAt})</span>
+          <button type="button" onclick="decideWaitingGuest('${p.id}', true)" class="rounded bg-emerald-600 hover:bg-emerald-500 px-2 py-0.5 text-[10px] font-semibold">Admit</button>
+          <button type="button" onclick="decideWaitingGuest('${p.id}', false)" class="rounded bg-rose-600 hover:bg-rose-500 px-2 py-0.5 text-[10px] font-semibold">Deny</button>
+        </div>`).join("");
+    }
+
+    function decideWaitingGuest(targetPeerId, admitted) {
+      if (!isHost) return;
+      delete waitingQueue[targetPeerId];
+      renderWaitingQueue();
+      channel?.send({ type: "broadcast", event: "waitingRoomDecision", payload: { targetPeerId, admitted } });
+    }
+
+    // ==================== ASSIGNMENTS DROP-BOX ====================
+    function openAssignmentsModal() {
+      document.getElementById("assignmentsModal").classList.remove("hidden");
+      renderAssignmentsList();
+    }
+
+    function closeAssignmentsModal() {
+      document.getElementById("assignmentsModal").classList.add("hidden");
+    }
+
+    function loadAssignments() {
+      try {
+        const cached = localStorage.getItem(`assign_${currentRoomCode}`);
+        if (cached) assignmentsList = JSON.parse(cached);
+      } catch (_) {}
+      renderAssignmentsList();
+    }
+
+    function persistAssignments() {
+      localStorage.setItem(`assign_${currentRoomCode}`, JSON.stringify(assignmentsList));
+      channel?.send({ type: "broadcast", event: "assignmentsSync", payload: { items: assignmentsList } });
+    }
+
+    function createAssignment() {
+      if (!isHost) return;
+      const title = document.getElementById("assignTitleInput").value.trim();
+      const description = document.getElementById("assignDescInput").value.trim();
+      const due_date = document.getElementById("assignDueInput").value || "No due date";
+      if (!title) { showToast("Enter an assignment title.", "rose"); return; }
+      const item = { id: String(Date.now()), title, description, due_date, created_by: myName, submissions: [] };
+      assignmentsList.unshift(item);
+      document.getElementById("assignTitleInput").value = "";
+      document.getElementById("assignDescInput").value = "";
+      persistAssignments();
+      renderAssignmentsList();
+      showToast("Assignment posted to classroom.", "emerald");
+    }
+
+    function submitAssignmentResponse(assignId) {
+      const input = document.getElementById(`sub-input-${assignId}`);
+      const text = input?.value.trim();
+      if (!text) return;
+      const a = assignmentsList.find((x) => x.id === assignId);
+      if (!a) return;
+      a.submissions = a.submissions || [];
+      a.submissions.push({ student: myName, answer: text, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
+      persistAssignments();
+      renderAssignmentsList();
+      showToast("Assignment submitted!", "emerald");
+    }
+
+    function renderAssignmentsList() {
