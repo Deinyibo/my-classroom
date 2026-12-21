@@ -1,0 +1,3910 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#020617" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="My Classroom" />
+  <title>My Classroom — Live Room</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    .speaking-ring {
+      box-shadow: 0 0 0 2px #34d399, 0 0 18px rgba(52, 211, 153, 0.35);
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-white min-h-screen flex flex-col select-none sm:select-auto">
+  <!-- MODAL 5: ATTENDANCE TRACKER (Host/Admin manages & exports CSV) -->
+  <div id="attendanceModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="w-full max-w-3xl max-h-[85vh] flex flex-col bg-slate-900 border border-cyan-500/40 rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-cyan-300">Attendance Register</h3>
+          <p class="text-[11px] text-slate-400">Auto-logged join/leave timestamps with manual status toggles and CSV export.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="exportAttendanceCSV()"
+            class="rounded-lg bg-cyan-600 hover:bg-cyan-500 px-3 py-1 text-xs font-semibold">
+            Export CSV
+          </button>
+          <button type="button" onclick="closeAttendanceModal()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs">
+            Close
+          </button>
+        </div>
+      </div>
+      <div class="flex-1 overflow-y-auto p-4">
+        <div id="attendanceSummary" class="flex flex-wrap gap-3 mb-3 text-xs text-slate-300"></div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-400">
+                <th class="py-2 pr-3">Name</th>
+                <th class="py-2 pr-3">Role</th>
+                <th class="py-2 pr-3">Joined</th>
+                <th class="py-2 pr-3">Left</th>
+                <th class="py-2 pr-3">Status</th>
+                <th class="py-2">Action</th>
+              </tr>
+            </thead>
+            <tbody id="attendanceTableBody" class="divide-y divide-slate-800/80"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 6: ASSIGNMENTS DROP-BOX -->
+  <div id="assignmentsModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="w-full max-w-3xl max-h-[85vh] flex flex-col bg-slate-900 border border-emerald-500/40 rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-emerald-300">Assignments & Drop-box</h3>
+          <p class="text-[11px] text-slate-400">Teachers post prompts with due dates; students submit responses and receive feedback.</p>
+        </div>
+        <button type="button" onclick="closeAssignmentsModal()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs">
+          Close
+        </button>
+      </div>
+      <!-- Host Create Form -->
+      <div id="assignmentCreateForm" class="hidden p-4 border-b border-slate-800 space-y-2 bg-slate-950/50">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <input id="assignTitleInput" type="text" placeholder="Assignment Title"
+            class="sm:col-span-2 rounded-lg bg-slate-800 px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
+          <input id="assignDueInput" type="date"
+            class="rounded-lg bg-slate-800 px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
+        </div>
+        <div class="flex gap-2">
+          <input id="assignDescInput" type="text" placeholder="Instructions or prompt for students..."
+            class="flex-1 rounded-lg bg-slate-800 px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
+          <button type="button" onclick="createAssignment()"
+            class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-semibold">
+            Post
+          </button>
+        </div>
+      </div>
+      <div id="assignmentsList" class="flex-1 overflow-y-auto p-4 space-y-3 text-xs sm:text-sm"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 7: SESSION HISTORY (Chat Logs & Whiteboard Snapshots) -->
+  <div id="historyModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="w-full max-w-3xl max-h-[85vh] flex flex-col bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-white">Session History</h3>
+          <p class="text-[11px] text-slate-400">Saved whiteboard snapshots and chat log archive for this classroom.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="exportChatLogTXT()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs">
+            Export Chat (.txt)
+          </button>
+          <button type="button" onclick="closeHistoryModal()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs">
+            Close
+          </button>
+        </div>
+      </div>
+      <div class="flex-1 overflow-y-auto p-4 space-y-4">
+        <div>
+          <h4 class="text-xs font-semibold text-indigo-300 mb-2">Whiteboard Snapshots</h4>
+          <div id="snapshotsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-400"></div>
+        </div>
+        <div>
+          <h4 class="text-xs font-semibold text-emerald-300 mb-2">Chat Transcript</h4>
+          <div id="historyChatBox" class="max-h-60 overflow-y-auto space-y-1.5 bg-slate-950/70 border border-slate-800 rounded-xl p-3 text-xs"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 8: EXAM & TEST BUILDER / MONITOR (Host/Admin) & STUDENT VIEW -->
+  <div id="examModal" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+    <div class="w-full max-w-4xl max-h-[90vh] flex flex-col bg-slate-900 border border-rose-500/40 rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-rose-300">Exams & Tests (Malpractice Check)</h3>
+          <p class="text-[11px] text-slate-400">Timed exams with question shuffling, copy/paste blocking, tab-switch & fullscreen monitoring.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="exportExamCsvBtn" type="button" onclick="exportExamResultsCSV()"
+            class="hidden rounded-lg bg-cyan-600 hover:bg-cyan-500 px-3 py-1 text-xs font-semibold">
+            Export Results CSV
+          </button>
+          <button type="button" onclick="closeExamModal()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs">
+            Close
+          </button>
+        </div>
+      </div>
+
+      <!-- HOST / ADMIN EXAM TABS -->
+      <div id="examHostTabs" class="hidden flex items-center gap-2 px-5 py-2.5 border-b border-slate-800 bg-slate-950/60">
+        <button id="examTabBuilderBtn" type="button" onclick="switchExamTab('builder')"
+          class="rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold">
+          Builder & Launch
+        </button>
+        <button id="examTabMonitorBtn" type="button" onclick="switchExamTab('monitor')"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs font-semibold">
+          Live Malpractice Alerts <span id="malpracticeAlertBadge" class="ml-1 rounded-full bg-amber-500 text-slate-950 px-1.5 text-[10px]">0</span>
+        </button>
+        <button id="examTabResultsBtn" type="button" onclick="switchExamTab('results')"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs font-semibold">
+          Results & Scores
+        </button>
+      </div>
+
+      <!-- HOST PANEL 1: BUILDER & LAUNCH -->
+      <div id="examBuilderPanel" class="hidden flex-1 overflow-y-auto p-4 space-y-4 text-xs sm:text-sm">
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-slate-950/50 border border-slate-800 rounded-xl p-3">
+          <input id="examTitleInput" type="text" placeholder="Exam Title (e.g. Midterm Test)"
+            class="sm:col-span-2 rounded-lg bg-slate-800 px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-rose-500" />
+          <input id="examDurationInput" type="number" min="1" value="15" placeholder="Minutes"
+            class="rounded-lg bg-slate-800 px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-rose-500" />
+          <input id="examStrikeLimitInput" type="number" min="1" max="10" value="3" placeholder="Strike Limit"
+            title="Auto-submit after this many malpractice strikes"
+            class="rounded-lg bg-slate-800 px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-rose-500" />
+          <label class="sm:col-span-2 flex items-center gap-2 text-xs text-slate-300 pt-1">
+            <input id="examRequireFullscreen" type="checkbox" checked class="accent-rose-500" />
+            Require Fullscreen Mode
+          </label>
+          <label class="sm:col-span-2 flex items-center gap-2 text-xs text-slate-300 pt-1">
+            <input id="examShuffleToggle" type="checkbox" checked class="accent-rose-500" />
+            Shuffle Questions & Options
+          </label>
+        </div>
+
+        <!-- Add MCQ Question Form -->
+        <div class="bg-slate-950/50 border border-slate-800 rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <span class="text-xs font-semibold text-emerald-300">Add Objective (MCQ) Question</span>
+            <button type="button" onclick="importQuestionsFromLessonPack()"
+              class="rounded-lg bg-indigo-600/80 hover:bg-indigo-500 px-2.5 py-1 text-[11px] font-semibold">
+              Import from AI Lesson Pack
+            </button>
+          </div>
+          <input id="examQText" type="text" placeholder="Question text..."
+            class="w-full rounded-lg bg-slate-800 px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input id="examOptA" type="text" placeholder="Option A" class="rounded-lg bg-slate-800 px-3 py-1.5 text-xs outline-none" />
+            <input id="examOptB" type="text" placeholder="Option B" class="rounded-lg bg-slate-800 px-3 py-1.5 text-xs outline-none" />
+            <input id="examOptC" type="text" placeholder="Option C" class="rounded-lg bg-slate-800 px-3 py-1.5 text-xs outline-none" />
+            <input id="examOptD" type="text" placeholder="Option D" class="rounded-lg bg-slate-800 px-3 py-1.5 text-xs outline-none" />
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <label class="text-xs text-slate-400">Correct Answer:</label>
+            <select id="examCorrectOpt" class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs outline-none">
+              <option value="0">Option A</option>
+              <option value="1">Option B</option>
+              <option value="2">Option C</option>
+              <option value="3">Option D</option>
+            </select>
+            <button type="button" onclick="addExamQuestion()"
+              class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-semibold">
+              Add Question
+            </button>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-300">Questions Ready (<span id="examQCount">0</span>)</span>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="launchExamToRoom()"
+                class="rounded-lg bg-rose-600 hover:bg-rose-500 px-4 py-1.5 text-xs font-semibold">
+                Launch Exam Live
+              </button>
+              <button id="endExamBtn" type="button" onclick="endExamForRoom()"
+                class="hidden rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs font-semibold">
+                End Exam
+              </button>
+            </div>
+          </div>
+          <div id="examBuilderList" class="space-y-2"></div>
+        </div>
+      </div>
+
+      <!-- HOST PANEL 2: LIVE MALPRACTICE MONITOR -->
+      <div id="examMonitorPanel" class="hidden flex-1 overflow-y-auto p-4 space-y-2 text-xs">
+        <p class="text-slate-400">Real-time integrity alerts triggered by students (tab switch, fullscreen exit, copy/paste attempt, split-screen resize).</p>
+        <div id="malpracticeLogList" class="space-y-2"></div>
+      </div>
+
+      <!-- HOST PANEL 3: RESULTS & SCORES -->
+      <div id="examResultsPanel" class="hidden flex-1 overflow-y-auto p-4">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-400">
+                <th class="py-2 pr-3">Student</th>
+                <th class="py-2 pr-3">Score</th>
+                <th class="py-2 pr-3">Strikes</th>
+                <th class="py-2 pr-3">Status</th>
+                <th class="py-2 pr-3">Submitted</th>
+                <th class="py-2">Action</th>
+              </tr>
+            </thead>
+            <tbody id="examResultsTableBody" class="divide-y divide-slate-800/80"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- STUDENT WAITING / STATUS VIEW INSIDE MODAL -->
+      <div id="examStudentInfoPanel" class="hidden flex-1 overflow-y-auto p-6 text-center space-y-3 text-xs sm:text-sm">
+        <p id="examStudentStatusMsg" class="text-slate-300">No exam is currently active in this classroom.</p>
+        <button id="resumeExamBtn" type="button" onclick="openActiveExamTakeOverlay()"
+          class="hidden rounded-lg bg-rose-600 hover:bg-rose-500 px-4 py-2 text-xs font-semibold">
+          Open Active Exam
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STUDENT ACTIVE EXAM OVERLAY (Anti-Malpractice Protected) -->
+  <div id="activeExamOverlay" class="hidden fixed inset-0 z-[110] bg-slate-950 flex flex-col">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3 bg-slate-900 border-b border-rose-500/40">
+      <div>
+        <h2 id="takeExamTitle" class="text-base font-bold text-white">Active Exam</h2>
+        <p class="text-[11px] text-amber-300">Anti-malpractice active: Do not switch tabs, exit fullscreen, copy, or paste.</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <span id="takeExamStrikesBadge" class="rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 px-3 py-1 text-xs font-semibold">
+          Strikes: 0 / 3
+        </span>
+        <span id="takeExamTimerBadge" class="rounded-full bg-rose-600/30 text-rose-200 border border-rose-500/40 px-3 py-1 text-xs font-mono font-bold">
+          15:00
+        </span>
+        <button type="button" onclick="submitStudentExam('Submitted')"
+          class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-1.5 text-xs font-semibold">
+          Submit Exam
+        </button>
+      </div>
+    </div>
+    <div id="takeExamBody" class="flex-1 overflow-y-auto p-5 max-w-3xl w-full mx-auto space-y-4"></div>
+  </div>
+
+  <script>
+    let deferredInstallPrompt = null;
+
+    function makeIconDataUrl(size) {
+      const c = document.createElement("canvas");
+      c.width = size;
+      c.height = size;
+      const g = c.getContext("2d");
+      g.fillStyle = "#020617";
+      g.fillRect(0, 0, size, size);
+      g.fillStyle = "#10b981";
+      g.font = `bold ${Math.round(size * 0.42)}px sans-serif`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText("MC", size / 2, size / 2);
+      return c.toDataURL("image/png");
+    }
+
+    (function setupStandaloneManifest() {
+      const icon192 = makeIconDataUrl(192);
+      const icon512 = makeIconDataUrl(512);
+      const manifest = {
+        name: "My Classroom",
+        short_name: "My Classroom",
+        start_url: "./",
+        scope: "./",
+        display: "standalone",
+        background_color: "#020617",
+        theme_color: "#020617",
+        description: "Standalone live classroom room for Admin, Subject Teachers, and Guests.",
+        icons: [
+          { src: icon192, sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: icon512, sizes: "512x512", type: "image/png", purpose: "any" }
+        ]
+      };
+      const blob = new Blob([JSON.stringify(manifest)], { type: "application/json" });
+      const link = document.createElement("link");
+      link.rel = "manifest";
+      link.href = URL.createObjectURL(blob);
+      document.head.appendChild(link);
+    })();
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      const btn = document.getElementById("installAppBtn");
+      if (btn) btn.classList.remove("hidden");
+    });
+
+    async function installClassroomApp() {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      const btn = document.getElementById("installAppBtn");
+      if (btn) btn.classList.add("hidden");
+    }
+  </script>
+
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- LOBBY SCREEN -->
+  <div id="lobby" class="flex-1 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <div>
+          <h1 class="text-2xl font-bold tracking-tight">My Classroom</h1>
+          <p class="text-xs text-slate-400 mt-0.5">Live room for Admin, Subject Teachers (Co-Host) & Guests.</p>
+        </div>
+        <span class="rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] font-semibold">
+          LIVE
+        </span>
+      </div>
+
+      <!-- 3-Role Switcher -->
+      <div class="grid grid-cols-3 gap-1.5 bg-slate-800 p-1 rounded-xl">
+        <button id="modeGuestBtn" type="button" onclick="setLobbyMode('guest')"
+          class="rounded-lg bg-indigo-600 py-2 text-[11px] font-semibold">
+          Guest
+        </button>
+        <button id="modeTeacherBtn" type="button" onclick="setLobbyMode('teacher')"
+          class="rounded-lg text-slate-300 hover:text-white py-2 text-[11px] font-semibold">
+          Teacher
+        </button>
+        <button id="modeAdminBtn" type="button" onclick="setLobbyMode('admin')"
+          class="rounded-lg text-slate-300 hover:text-white py-2 text-[11px] font-semibold">
+          Admin
+        </button>
+      </div>
+
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Your Name</label>
+        <input id="nameInput" type="text" placeholder="e.g. Alex"
+          class="w-full rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+      </div>
+
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Subject / Classroom Name (Free Text)</label>
+        <input id="subjectInput" type="text" placeholder="e.g. Mathematics, Physics, Civic Ed..."
+          class="w-full rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+      </div>
+
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Room Code</label>
+        <div class="flex gap-2">
+          <input id="roomInput" type="text" placeholder="e.g. math-ss2"
+            class="flex-1 rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+          <button id="randomBtn" type="button" onclick="randomRoom()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2 text-xs">
+            Random
+          </button>
+        </div>
+      </div>
+
+      <div id="rolePasscodeBox" class="hidden">
+        <label id="rolePasscodeLabel" class="block text-xs text-slate-400 mb-1">Passcode</label>
+        <div class="relative flex items-center">
+          <input id="pinInput" type="password" placeholder="Enter your passcode"
+            class="w-full rounded-lg bg-slate-800 pl-3 pr-16 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+          <button id="togglePinBtn" type="button" onclick="togglePasscodeVisibility()"
+            class="absolute right-2 rounded px-2 py-1 text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-700/80">
+            Show
+          </button>
+        </div>
+        <div class="flex items-center justify-between gap-2 mt-1.5">
+          <p id="rolePasscodeHint" class="text-[11px] text-slate-500">
+            Verified via Supabase RPC.
+          </p>
+          <button type="button" onclick="toggleForgotPasscodeInfo()"
+            class="text-[11px] text-amber-400 hover:text-amber-300 hover:underline shrink-0">
+            Forgot Passcode?
+          </button>
+        </div>
+        <div id="forgotPasscodeNote" class="hidden mt-2 rounded-lg bg-amber-500/10 border border-amber-500/30 p-2.5 text-[11px] text-amber-200 leading-relaxed">
+          Passcodes are managed by the classroom Admin. Please contact your Admin to reset your Teacher passcode (they can reset it from the <strong>All Classrooms</strong> Admin Dashboard or Supabase SQL Editor).
+        </div>
+      </div>
+
+      <!-- Pre-Entry Consent / Rules Gate -->
+      <div id="consentBox" class="rounded-xl bg-slate-800/80 border border-slate-700 p-3 space-y-2">
+        <p class="text-xs text-slate-300 leading-relaxed">
+          By entering this live classroom, you agree to respectful participation and camera/mic sharing during session activity. Do you agree?
+        </p>
+        <div class="flex items-center gap-2">
+          <button id="agreeYesBtn" type="button" onclick="setConsentChoice(true)"
+            class="flex-1 rounded-lg bg-slate-700 hover:bg-emerald-600 py-1.5 text-xs font-semibold transition-colors">
+            Yes, I Agree
+          </button>
+          <button id="agreeNoBtn" type="button" onclick="setConsentChoice(false)"
+            class="flex-1 rounded-lg bg-slate-700 hover:bg-rose-600 py-1.5 text-xs font-semibold transition-colors">
+            No, Decline
+          </button>
+        </div>
+        <p id="consentStatus" class="text-[11px] text-amber-300">
+          Please select "Yes, I Agree" before entering the room.
+        </p>
+      </div>
+
+      <button id="enterBtn" type="button" onclick="joinRoom()" disabled
+        class="w-full rounded-lg bg-indigo-600 hover:bg-indigo-500 py-2.5 font-semibold text-sm opacity-50 cursor-not-allowed">
+        Join Room as Guest
+      </button>
+
+      <button id="installAppBtn" type="button" onclick="installClassroomApp()"
+        class="hidden w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 py-2 font-semibold text-xs">
+        Install My Classroom App
+      </button>
+
+      <p class="text-[11px] text-center text-slate-500 pt-1">
+        Built by New Technologies
+      </p>
+    </div>
+  </div>
+
+  <!-- WAITING ROOM OVERLAY (Shown to guests when Waiting Room is enabled by Host) -->
+  <div id="waitingRoomOverlay" class="hidden fixed inset-0 z-[90] bg-slate-950/95 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-amber-500/40 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
+      <div class="mx-auto w-12 h-12 rounded-full bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-300 text-xl">⏳</div>
+      <h2 class="text-lg font-bold text-white">Waiting Room</h2>
+      <p class="text-xs text-slate-300 leading-relaxed">
+        You have knocked to enter <strong id="waitingRoomName" class="text-emerald-300">this classroom</strong>. Please wait while the Teacher or Admin admits you.
+      </p>
+      <p class="text-[11px] text-slate-500">Your voice and camera stay off until you are admitted.</p>
+      <button type="button" onclick="location.reload()" class="rounded-lg bg-slate-800 hover:bg-slate-700 px-4 py-2 text-xs font-medium">
+        Leave Queue
+      </button>
+    </div>
+  </div>
+
+  <!-- ROOM SCREEN -->
+  <div id="classroom" class="hidden flex-1 flex-col md:flex-row h-screen overflow-hidden">
+    <!-- Left / Main Stage Area -->
+    <div class="flex-1 flex flex-col min-w-0 min-h-0">
+      <header class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 sm:px-5 py-3 bg-slate-950/90">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">My Classroom</span>
+            <h2 id="roomTitle" class="font-semibold text-sm sm:text-base truncate">Room</h2>
+            <span id="subjectBadge" class="hidden rounded-full bg-slate-800 border border-slate-700 text-slate-200 px-2.5 py-0.5 text-[11px]"></span>
+            <span id="roleBadge" class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+              GUEST
+            </span>
+            <span id="timerBadge" class="hidden rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-500/40 px-2.5 py-0.5 text-[11px] font-mono font-semibold">
+              00:00
+            </span>
+          </div>
+          <p id="statusText" class="text-xs text-slate-400">Connecting...</p>
+          <p id="peerDebugText" class="text-[11px] text-amber-300/90 truncate"></p>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+          <button type="button" onclick="openSharedNotesModal()"
+            class="rounded-full bg-indigo-600/25 hover:bg-indigo-600/40 text-indigo-200 border border-indigo-500/40 px-3 py-1 text-xs font-medium">
+            Pre-Class Notes
+          </button>
+          <button type="button" onclick="openAssignmentsModal()"
+            class="rounded-full bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border border-emerald-500/40 px-3 py-1 text-xs font-medium">
+            Assignments
+          </button>
+          <button type="button" onclick="openExamModal()"
+            class="rounded-full bg-rose-600/25 hover:bg-rose-600/40 text-rose-200 border border-rose-500/40 px-3 py-1 text-xs font-semibold">
+            Exams & Tests
+          </button>
+          <button type="button" onclick="openSchemeModal()"
+            class="rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 text-xs font-medium">
+            Scheme of Work
+          </button>
+          <button type="button" onclick="openHistoryModal()"
+            class="rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 text-xs font-medium">
+            History
+          </button>
+          <button id="copyInviteBtn" type="button" onclick="copyInviteLink()"
+            class="rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 text-xs font-medium">
+            Copy Invite Link
+          </button>
+          <button id="unmuteAudioBtn" type="button" onclick="unmuteIncomingAudio()"
+            class="rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold px-3.5 py-1 text-xs">
+            Unmute Audio
+          </button>
+          <span id="countBadge" class="rounded-full bg-slate-800 px-3 py-1 text-xs">1 / 6</span>
+        </div>
+      </header>
+
+      <!-- HOST / TEACHER / ADMIN DASHBOARD BAR -->
+      <div id="hostDashboard" class="hidden flex-wrap items-center justify-between gap-2 bg-emerald-950/40 border-b border-emerald-800/50 px-4 sm:px-5 py-2">
+        <span id="dashboardTitle" class="text-xs font-semibold text-emerald-300">Teacher Dashboard</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="openLessonPackModal()"
+            class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-xs font-semibold">
+            AI Lessons & Slides
+          </button>
+          <button id="adminRoomsBtn" type="button" onclick="openAdminModal()"
+            class="hidden rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 px-2.5 py-1 text-xs font-semibold">
+            All Classrooms
+          </button>
+          <button id="muteAllBtn" type="button" onclick="hostMuteAll()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Mute All Guests
+          </button>
+          <button type="button" onclick="openAttendanceModal()"
+            class="rounded-lg bg-cyan-600 hover:bg-cyan-500 px-2.5 py-1 text-xs font-semibold">
+            Attendance
+          </button>
+          <button type="button" onclick="openExamModal()"
+            class="rounded-lg bg-rose-600 hover:bg-rose-500 px-2.5 py-1 text-xs font-semibold">
+            Exam & Monitor
+          </button>
+          <button id="waitingRoomToggleBtn" type="button" onclick="toggleWaitingRoom()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Waiting Room: Off
+          </button>
+          <button id="lockRoomBtn" type="button" onclick="toggleLockRoom()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Room: Open
+          </button>
+          <button id="guestSharePermBtn" type="button" onclick="toggleGuestSharePermission()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Guest Share: Allowed
+          </button>
+          <button id="guestBoardPermBtn" type="button" onclick="toggleGuestBoardPermission()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Guest Board: Allowed
+          </button>
+          <button type="button" onclick="togglePollCreator()"
+            class="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1 text-xs font-semibold">
+            Quick Poll
+          </button>
+          <div class="flex items-center gap-1 bg-slate-800 border border-slate-700 rounded-lg px-2 py-0.5">
+            <span class="text-[11px] text-slate-400">Timer:</span>
+            <button type="button" onclick="startClassTimer(180)" class="text-[11px] hover:text-emerald-300 px-1">3m</button>
+            <button type="button" onclick="startClassTimer(300)" class="text-[11px] hover:text-emerald-300 px-1">5m</button>
+            <button type="button" onclick="stopClassTimer()" class="text-[11px] text-rose-300 hover:text-rose-200 px-1">Stop</button>
+          </div>
+          <button type="button" onclick="lowerAllHands()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-xs font-medium">
+            Lower Hands
+          </button>
+        </div>
+      </div>
+
+      <!-- HOST WAITING ROOM ADMISSION QUEUE -->
+      <div id="waitingQueueBar" class="hidden flex-wrap items-center justify-between gap-2 bg-amber-950/50 border-b border-amber-700/50 px-4 sm:px-5 py-2">
+        <span class="text-xs font-semibold text-amber-300">Waiting to Enter:</span>
+        <div id="waitingQueueList" class="flex flex-wrap items-center gap-2"></div>
+      </div>
+
+      <!-- HOST QUICK POLL BUILDER -->
+      <div id="pollCreatorBox" class="hidden bg-indigo-950/40 border-b border-indigo-800/50 px-4 sm:px-5 py-2.5 space-y-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="pollQuestionInput" type="text" placeholder="Ask a quick check question (e.g. Ready to continue?)"
+            class="flex-1 min-w-[200px] rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs outline-none focus:ring-1 focus:ring-indigo-400" />
+          <input id="pollOptionsInput" type="text" value="Yes, No, Need Help" placeholder="Options separated by commas"
+            class="flex-1 min-w-[180px] rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs outline-none focus:ring-1 focus:ring-indigo-400" />
+          <button type="button" onclick="launchPoll()"
+            class="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-xs font-semibold">
+            Launch Poll
+          </button>
+          <button type="button" onclick="closePoll()"
+            class="rounded-lg bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 text-xs">
+            End Poll
+          </button>
+        </div>
+      </div>
+
+      <!-- ACTIVE CLASS POLL CARD -->
+      <div id="activePollCard" class="hidden bg-slate-900 border-b border-indigo-500/40 px-4 sm:px-5 py-2.5">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div>
+            <span class="text-[10px] uppercase tracking-wider font-bold text-indigo-400">Live Check</span>
+            <h3 id="pollTitleText" class="text-xs sm:text-sm font-semibold text-white"></h3>
+          </div>
+          <span id="pollTotalVotes" class="text-[11px] text-slate-400">0 votes</span>
+        </div>
+        <div id="pollChoicesList" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- Guest Notice Banner -->
+      <div id="guestNotice" class="hidden bg-amber-500/15 border-b border-amber-500/30 px-5 py-1.5 text-xs text-amber-200">
+        The Host muted all guest mics. Click "Mic: Muted" below if you need to speak.
+      </div>
+
+      <!-- FEATURED STAGE (Screen share / Pinned tile) -->
+      <div id="featuredStage" class="hidden bg-slate-900/90 border-b border-slate-800 px-4 pt-3 pb-1 shrink-0">
+        <div class="flex items-center justify-between mb-1.5">
+          <span id="featuredLabel" class="text-xs font-semibold text-indigo-300">Featured Stage</span>
+          <button id="clearPinBtn" type="button" onclick="clearSpotlight()"
+            class="hidden text-[11px] bg-slate-800 hover:bg-slate-700 px-2.5 py-0.5 rounded">
+            Unpin
+          </button>
+        </div>
+        <div id="featuredContainer" class="relative bg-black rounded-xl overflow-hidden border border-indigo-500/40 h-52 sm:h-64 flex items-center justify-center"></div>
+      </div>
+
+      <!-- VIEW 1: VIDEO GRID -->
+      <div id="videoGrid" class="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-4 overflow-y-auto min-h-0">
+        <div id="tile-local" class="relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden min-h-[190px] transition-all">
+          <video id="localVideo" autoplay muted playsinline class="w-full h-full object-cover transition-transform duration-200"></video>
+          <div class="absolute top-2 right-2 flex items-center gap-1.5">
+            <span id="speaking-local" class="hidden rounded bg-emerald-500 text-slate-950 font-bold px-2 py-0.5 text-[10px]">
+              Speaking
+            </span>
+            <button type="button" onclick="toggleSpotlight('local')"
+              class="rounded bg-black/65 hover:bg-black/85 px-2 py-0.5 text-[10px] text-slate-200">
+              Pin
+            </button>
+          </div>
+          <div id="localLabel" class="absolute bottom-2 left-2 bg-black/75 px-2.5 py-1 rounded text-xs">
+            You
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW 2: SHARED WHITEBOARD -->
+      <div id="whiteboardArea" class="hidden flex-1 flex-col bg-slate-900 p-3 gap-2 min-h-0">
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-800 rounded-xl px-3 py-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="penBtn" type="button" onclick="setTool('pen')"
+              class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold">
+              Pen
+            </button>
+            <button id="eraserBtn" type="button" onclick="setTool('eraser')"
+              class="rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs">
+              Eraser
+            </button>
+            <label class="flex items-center gap-1.5 text-xs text-slate-300 ml-1">
+              Color:
+              <input id="colorPicker" type="color" value="#34d399"
+                class="h-6 w-8 cursor-pointer rounded border-0 bg-transparent" />
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-slate-300 ml-1">
+              Size:
+              <input id="sizePicker" type="range" min="2" max="24" value="4" class="w-20" />
+            </label>
+            <span id="boardLockBadge" class="hidden text-[11px] text-amber-300 ml-2">
+              (Host locked guest drawing — view only)
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="saveBoardSnapshot()"
+              class="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-xs font-semibold">
+              Save Snapshot
+            </button>
+            <button type="button" onclick="downloadBoardImage()"
+              class="rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs font-medium">
+              Save PNG
+            </button>
+            <button id="clearBoardBtn" type="button" onclick="clearBoard(true)"
+              class="hidden rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1.5 text-xs font-semibold">
+              Clear Board
+            </button>
+          </div>
+        </div>
+
+        <div class="relative flex-1 bg-white rounded-xl overflow-hidden border border-slate-700 min-h-0">
+          <canvas id="boardCanvas" class="w-full h-full block touch-none cursor-crosshair"></canvas>
+        </div>
+      </div>
+
+      <!-- VIEW 3: LIVE SYNCED SLIDES STAGE -->
+      <div id="slidesStageArea" class="hidden flex-1 flex-col bg-slate-950 p-4 gap-3 min-h-0">
+        <div class="flex items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-xl px-4 py-2">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-amber-400">Live Slides</span>
+            <span id="slideCounterBadge" class="text-xs text-slate-300">Slide 1 / 1</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="prevSlideBtn" type="button" onclick="changeSlide(-1)"
+              class="hidden rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs font-semibold">
+              Previous
+            </button>
+            <button id="nextSlideBtn" type="button" onclick="changeSlide(1)"
+              class="hidden rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-xs font-semibold">
+              Next
+            </button>
+            <button id="closeSlidesBtn" type="button" onclick="closeSlidesStage(true)"
+              class="hidden rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-semibold">
+              End Slides
+            </button>
+          </div>
+        </div>
+
+        <div class="flex-1 flex flex-col justify-center bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 border border-indigo-500/30 rounded-2xl p-6 sm:p-10 overflow-y-auto shadow-2xl">
+          <h2 id="slideTitleText" class="text-2xl sm:text-4xl font-bold text-white mb-6">Slide Title</h2>
+          <ul id="slideBulletsList" class="space-y-3 text-base sm:text-xl text-slate-200 list-disc pl-6"></ul>
+        </div>
+      </div>
+
+      <!-- Student Live Attendance Strip (reflects non-deleted records) -->
+      <div id="studentAttendanceBar" class="hidden flex-wrap items-center justify-between gap-2 bg-slate-950/90 border-t border-cyan-500/30 px-4 py-1.5 text-[11px] shrink-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="font-semibold text-cyan-300">My Attendance:</span>
+          <span id="myAttendanceStatusBadge" class="rounded-full px-2 py-0.5 font-semibold bg-emerald-500/15 text-emerald-300">Present</span>
+          <span id="myAttendanceJoinedText" class="text-slate-400">Joined: —</span>
+        </div>
+        <span id="myAttendanceCountsText" class="text-slate-300">Present: 1 • Late: 0 • Excused: 0 • Absent: 0</span>
+      </div>
+
+      <!-- Bottom Controls -->
+      <footer class="flex flex-wrap items-center justify-center gap-2 border-t border-slate-800 bg-slate-900 p-2.5 sm:p-3 shrink-0">
+        <button id="boardToggleBtn" type="button" onclick="toggleBoardView()"
+          class="rounded-lg bg-indigo-600 hover:bg-indigo-500 font-medium px-3.5 py-2 text-xs sm:text-sm">
+          Open Whiteboard
+        </button>
+        <button id="micBtn" type="button" onclick="toggleMic()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs sm:text-sm">
+          Mic: On
+        </button>
+        <button id="camBtn" type="button" onclick="toggleCam()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs sm:text-sm">
+          Camera: On
+        </button>
+        <button id="dataModeBtn" type="button" onclick="cycleDataMode()"
+          class="rounded-lg bg-emerald-700/80 hover:bg-emerald-600 border border-emerald-500/40 px-3.5 py-2 text-xs sm:text-sm font-medium"
+          title="Clear voice always preserved. Cycles: Data Saver (default) → Audio Only → HD">
+          Mode: Data Saver
+        </button>
+        <button id="flipCamBtn" type="button" onclick="flipCamera()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs sm:text-sm">
+          Flip Camera
+        </button>
+        <button id="zoomBtn" type="button" onclick="cycleZoom()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs sm:text-sm">
+          Zoom: 1x
+        </button>
+        <button id="shareBtn" type="button" onclick="toggleShare()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs sm:text-sm">
+          Share Screen
+        </button>
+        <button id="handBtn" type="button" onclick="toggleHand()"
+          class="rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-medium px-3.5 py-2 text-xs sm:text-sm">
+          Raise Hand
+        </button>
+        <button type="button" onclick="recoverConnection()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3.5 py-2 text-xs sm:text-sm">
+          Reconnect
+        </button>
+        <button type="button" onclick="location.reload()"
+          class="rounded-lg bg-rose-600 hover:bg-rose-500 px-3.5 py-2 text-xs sm:text-sm font-medium">
+          Leave
+        </button>
+      </footer>
+    </div>
+
+    <!-- Right Sidebar: Raised Hands, Lesson Notes & Chat -->
+    <aside class="w-full md:w-80 border-t md:border-t-0 md:border-l border-slate-800 bg-slate-900 flex flex-col h-72 md:h-auto shrink-0">
+      <div id="handsQueueBox" class="hidden border-b border-slate-800 bg-amber-500/10 px-4 py-2">
+        <div class="text-[11px] font-semibold text-amber-300 mb-1">Raised Hands</div>
+        <div id="handsQueueList" class="flex flex-wrap gap-1.5 text-xs"></div>
+      </div>
+
+      <div class="border-b border-slate-800 px-4 py-2.5 bg-slate-900/70">
+        <div class="flex items-center justify-between mb-1">
+          <span class="text-xs font-semibold text-slate-300">Lesson Notes</span>
+          <span class="text-[10px] text-slate-500">Local</span>
+        </div>
+        <textarea id="lessonNotesInput" rows="2" placeholder="Jot down key points, prompts, or reminders..."
+          class="w-full rounded-lg bg-slate-800/90 px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:ring-1 focus:ring-emerald-500 resize-none"></textarea>
+      </div>
+
+      <div class="border-b border-slate-800 px-4 py-2.5 font-semibold text-sm flex items-center justify-between">
+        <span>Classroom Chat</span>
+        <span class="text-[11px] font-normal text-slate-400">Live</span>
+      </div>
+      <div id="chatBox" class="flex-1 overflow-y-auto p-3 space-y-2 text-sm"></div>
+
+      <!-- Quick Smileys Strip -->
+      <div id="smileyBar" class="flex items-center justify-between gap-1 border-t border-slate-800 bg-slate-900/80 px-2.5 py-1.5 overflow-x-auto"></div>
+
+      <form onsubmit="sendChat(event)" class="flex gap-2 border-t border-slate-800 p-3">
+        <input id="chatInput" type="text" placeholder="Type a message..."
+          class="flex-1 rounded-lg bg-slate-800 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-emerald-500" />
+        <button type="submit" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-sm font-medium">
+          Send
+        </button>
+      </form>
+    </aside>
+  </div>
+
+  <!-- MODAL 1: SCHEME OF WORK (Constant per subject; Teacher/Admin edits, Guest read-only) -->
+  <div id="schemeModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl max-h-[85vh] flex flex-col bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-white">Scheme of Work</h3>
+          <p id="schemeSubtitle" class="text-[11px] text-slate-400">Constant syllabus for this classroom.</p>
+        </div>
+        <button type="button" onclick="closeSchemeModal()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs">
+          Close
+        </button>
+      </div>
+
+      <!-- Progress Bar -->
+      <div class="px-5 py-2.5 bg-slate-950/60 border-b border-slate-800">
+        <div class="flex justify-between text-[11px] text-slate-300 mb-1">
+          <span>Class Progress</span>
+          <span id="schemeProgressText">0 / 0 completed (0%)</span>
+        </div>
+        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+          <div id="schemeProgressBar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Subject Filter Tabs -->
+      <div id="schemeSubjectTabs" class="px-5 py-2 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center gap-1.5 text-[11px]"></div>
+
+      <!-- Host-Only Add Form -->
+      <div id="schemeAddForm" class="hidden p-4 border-b border-slate-800 flex flex-wrap gap-2">
+        <input id="schemeWeekInput" type="number" min="1" placeholder="Wk" value="1"
+          class="w-16 rounded-lg bg-slate-800 px-2.5 py-2 text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
+        <input id="schemeTopicInput" type="text" placeholder="Add topic / lesson to scheme of work..."
+          class="flex-1 min-w-[180px] rounded-lg bg-slate-800 px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
+        <input id="schemeSubjectInput" type="text" placeholder="Subject (e.g. Art)"
+          class="w-32 rounded-lg bg-slate-800 px-2.5 py-2 text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
+        <button type="button" onclick="addSchemeItem()"
+          class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-xs font-semibold">
+          Add Lesson
+        </button>
+      </div>
+
+      <div id="schemeList" class="flex-1 overflow-y-auto p-4 space-y-2 text-xs sm:text-sm"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: HOST / ADMIN AI LESSON PACK, SAVED LIBRARY & SLIDES -->
+  <div id="lessonPackModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="w-full max-w-4xl max-h-[90vh] flex flex-col bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-emerald-300">Teaching Pack, Saved Library & Slides</h3>
+          <p class="text-[11px] text-slate-400">Private to Teacher/Admin — type any subject freely, save permanently, or generate fresh lessons.</p>
+        </div>
+        <button type="button" onclick="closeLessonPackModal()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs">
+          Close
+        </button>
+      </div>
+
+      <!-- Generate Controls -->
+      <div class="p-4 border-b border-slate-800 grid grid-cols-1 sm:grid-cols-4 gap-2">
+        <input id="lessonSubjectInput" type="text" placeholder="Subject (e.g. Biology, Math...)"
+          class="rounded-lg bg-slate-800 px-3 py-2 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+        <input id="lessonTopicInput" type="text" placeholder="Topic (e.g. Photosynthesis)"
+          class="sm:col-span-2 rounded-lg bg-slate-800 px-3 py-2 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+        <button id="generatePackBtn" type="button" onclick="generateLessonPack()"
+          class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-xs sm:text-sm font-semibold">
+          Generate Pack
+        </button>
+      </div>
+
+      <!-- Saved Lessons Strip -->
+      <div class="px-4 py-2.5 border-b border-slate-800 bg-slate-950/60">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[11px] font-semibold text-slate-300">Saved Lessons Library</span>
+          <button type="button" onclick="loadSavedLessons()" class="text-[11px] text-emerald-400 hover:underline">
+            Refresh List
+          </button>
+        </div>
+        <div id="savedLessonsList" class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto text-xs">
+          <span class="text-slate-500 text-[11px]">Type a subject and click Refresh List to view saved lessons.</span>
+        </div>
+      </div>
+
+      <div id="lessonPackContent" class="flex-1 overflow-y-auto p-5 space-y-5 text-xs sm:text-sm text-slate-200">
+        <p class="text-slate-400">Select a saved lesson above or enter a subject & topic to generate notes, objectives, objective & theory questions, graded past questions, and presentation slides.</p>
+      </div>
+
+      <div id="lessonPackActions" class="hidden flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-t border-slate-800 bg-slate-950/70">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="saveLessonToLibrary()"
+            class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold">
+            Save Permanently
+          </button>
+          <button type="button" onclick="publishPreClassNotes()"
+            class="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3.5 py-1.5 text-xs font-semibold">
+            Share Notes Ahead (No Answers)
+          </button>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="startPresentingSlides()"
+            class="rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 px-3.5 py-1.5 text-xs font-semibold">
+            Present Slides Live
+          </button>
+          <button type="button" onclick="shareLessonNotesToChat()"
+            class="rounded-lg bg-slate-700 hover:bg-slate-600 px-3.5 py-1.5 text-xs font-semibold">
+            Send Notes to Chat
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: PRE-CLASS SHARED NOTES (Readable by Students/Guests ahead of time) -->
+  <div id="sharedNotesModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl max-h-[85vh] flex flex-col bg-slate-900 border border-indigo-500/40 rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-indigo-300">Pre-Class Shared Lesson Notes</h3>
+          <p class="text-[11px] text-slate-400">Notes distributed ahead of time for preparation (answer keys stay private).</p>
+        </div>
+        <button type="button" onclick="closeSharedNotesModal()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs">
+          Close
+        </button>
+      </div>
+      <div id="sharedNotesList" class="flex-1 overflow-y-auto p-4 space-y-3 text-xs sm:text-sm text-slate-200">
+        <p class="text-slate-400">No pre-class notes shared yet.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: ADMIN ALL CLASSROOMS DIRECTORY -->
+  <div id="adminModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl max-h-[82vh] flex flex-col bg-slate-900 border border-amber-500/40 rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-amber-300">Admin Oversight — All Classrooms</h3>
+          <p class="text-[11px] text-slate-400">Inspect any subject classroom or enter it with full Admin access.</p>
+        </div>
+        <button type="button" onclick="closeAdminModal()"
+          class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs">
+          Close
+        </button>
+      </div>
+      <!-- Admin-Only Reset Teacher Passcode -->
+      <div class="p-4 border-b border-slate-800 bg-slate-950/60 space-y-2">
+        <h4 class="text-xs font-semibold text-amber-300">Reset Teacher Passcode</h4>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <input id="adminResetRoomInput" type="text" placeholder="Room code (e.g. math-ss2)"
+            class="rounded-lg bg-slate-800 px-3 py-1.5 text-xs outline-none focus:ring-1 focus:ring-amber-500" />
+          <div class="relative flex items-center">
+            <input id="adminResetPassInput" type="password" placeholder="New teacher passcode"
+              class="w-full rounded-lg bg-slate-800 pl-3 pr-14 py-1.5 text-xs outline-none focus:ring-1 focus:ring-amber-500" />
+            <button id="toggleAdminResetPinBtn" type="button" onclick="toggleAdminResetPinVisibility()"
+              class="absolute right-1.5 rounded px-1.5 py-0.5 text-[10px] text-slate-300 hover:text-white hover:bg-slate-700">
+              Show
+            </button>
+          </div>
+          <button type="button" onclick="adminResetTeacherPasscode()"
+            class="rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 px-3 py-1.5 text-xs font-semibold">
+            Reset Passcode
+          </button>
+        </div>
+        <p class="text-[10px] text-slate-400">Uses your verified Admin passcode for this room to update the Teacher passcode server-side.</p>
+      </div>
+      <div id="adminRoomsList" class="flex-1 overflow-y-auto p-4 space-y-2 text-xs sm:text-sm">
+        <p class="text-slate-400">Loading classrooms...</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = "https://pnymewtotfnqctettvty.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_59lascgs50rVfGdgH4OC7A_d0y6IS_m";
+
+    const iceServers = [
+      { urls: "stun:stun.relay.metered.ca:80" },
+      {
+        urls: "turn:global.relay.metered.ca:80",
+        username: "7138cf6775fab6ab039862ce",
+        credential: "Pw7DuK8B83mLPyvi"
+      },
+      {
+        urls: "turn:global.relay.metered.ca:80?transport=tcp",
+        username: "7138cf6775fab6ab039862ce",
+        credential: "Pw7DuK8B83mLPyvi"
+      },
+      {
+        urls: "turn:global.relay.metered.ca:443",
+        username: "7138cf6775fab6ab039862ce",
+        credential: "Pw7DuK8B83mLPyvi"
+      },
+      {
+        urls: "turns:global.relay.metered.ca:443?transport=tcp",
+        username: "7138cf6775fab6ab039862ce",
+        credential: "Pw7DuK8B83mLPyvi"
+      }
+    ];
+
+    const SMILEYS = ["😊", "😂", "👍", "👏", "❤️", "🎉", "🤔", "🙌", "💡", "✅"];
+    const ZOOM_LEVELS = [1, 1.5, 2];
+
+    let lobbyMode = "guest"; // 'guest' | 'teacher' | 'admin'
+    let userRole = "guest";  // verified role in room
+    let isHost = false;      // true for teacher (of this room) or admin
+    let sessionPasscode = ""; // kept in memory only for server-side RPC writes
+    let userAgreedToEntry = false;
+
+    let roomLocked = false;
+    let waitingRoomEnabled = false;
+    let isAdmittedToRoom = true;
+    let allowGuestShare = true;
+    let allowGuestBoard = true;
+
+    let dataMode = "data_saver";
+
+    const attendanceMap = {};
+    const waitingQueue = {};
+    let assignmentsList = [];
+    let chatHistoryLog = [];
+    let boardSnapshots = [];
+
+    let examDraftQuestions = [];
+    let activeExam = null;
+    let studentExamQuestions = [];
+    let studentExamAnswers = {};
+    let studentExamInProgress = false;
+    let studentStrikes = 0;
+    let examTimerInterval = null;
+    let examRemainingSec = 0;
+    let examBaselineWidth = window.innerWidth;
+    let malpracticeLogs = [];
+    let examResults = [];
+    let currentRoomCode = "";
+    let currentSubject = "";
+
+    let sbClient = null;
+    let channel = null;
+    let peer = null;
+    let myPeerId = "";
+    let myName = "";
+    let localStream = null;
+    let screenStream = null;
+    let currentFacingMode = "user";
+    let zoomIndex = 0;
+    let isSharing = false;
+    let handRaised = false;
+    let boardVisible = false;
+    let spotlightTarget = null;
+    let activeScreenSharer = null;
+
+    let generatedPack = null;
+    let currentSlides = [];
+    let currentSlideIndex = 0;
+    let schemeItems = [];
+    let sharedPreClassNotes = [];
+
+    let timerInterval = null;
+    let remainingSeconds = 0;
+    let activePoll = null;
+    let myPollVote = null;
+
+    const calls = {};
+    const peerNames = {};
+    const raisedHandsMap = {};
+    const audioMonitors = {};
+    const strokeHistory = [];
+
+    let canvas = null;
+    let ctx = null;
+    let drawing = false;
+    let tool = "pen";
+    let lastNormX = null;
+    let lastNormY = null;
+
+    (function initFromQuery() {
+      const params = new URLSearchParams(window.location.search);
+      const roomParam = params.get("room");
+      const subjectParam = params.get("subject");
+      if (roomParam) document.getElementById("roomInput").value = roomParam.trim();
+      if (subjectParam) document.getElementById("subjectInput").value = subjectParam.trim();
+      setLobbyMode("guest");
+      renderSmileyBar();
+    })();
+
+    function setConsentChoice(agreed) {
+      userAgreedToEntry = agreed;
+      const yesBtn = document.getElementById("agreeYesBtn");
+      const noBtn = document.getElementById("agreeNoBtn");
+      const status = document.getElementById("consentStatus");
+      const enterBtn = document.getElementById("enterBtn");
+
+      if (agreed) {
+        yesBtn.className = "flex-1 rounded-lg bg-emerald-600 py-1.5 text-xs font-semibold";
+        noBtn.className = "flex-1 rounded-lg bg-slate-700 hover:bg-rose-600 py-1.5 text-xs font-semibold";
+        status.textContent = "Agreement confirmed. You can enter the classroom.";
+        status.className = "text-[11px] text-emerald-300";
+        enterBtn.disabled = false;
+        enterBtn.classList.remove("opacity-50", "cursor-not-allowed");
+      } else {
+        noBtn.className = "flex-1 rounded-lg bg-rose-600 py-1.5 text-xs font-semibold";
+        yesBtn.className = "flex-1 rounded-lg bg-slate-700 hover:bg-emerald-600 py-1.5 text-xs font-semibold";
+        status.textContent = "Entry declined. You cannot join the classroom without agreeing.";
+        status.className = "text-[11px] text-rose-300";
+        enterBtn.disabled = true;
+        enterBtn.classList.add("opacity-50", "cursor-not-allowed");
+      }
+    }
+
+    function togglePasscodeVisibility() {
+      const input = document.getElementById("pinInput");
+      const btn = document.getElementById("togglePinBtn");
+      if (!input || !btn) return;
+      const isHidden = input.type === "password";
+      input.type = isHidden ? "text" : "password";
+      btn.textContent = isHidden ? "Hide" : "Show";
+    }
+
+    function toggleAdminResetPinVisibility() {
+      const input = document.getElementById("adminResetPassInput");
+      const btn = document.getElementById("toggleAdminResetPinBtn");
+      if (!input || !btn) return;
+      const isHidden = input.type === "password";
+      input.type = isHidden ? "text" : "password";
+      btn.textContent = isHidden ? "Hide" : "Show";
+    }
+
+    function toggleForgotPasscodeInfo() {
+      const note = document.getElementById("forgotPasscodeNote");
+      if (note) note.classList.toggle("hidden");
+    }
+
+    function setLobbyMode(mode) {
+      lobbyMode = mode;
+      const guestBtn = document.getElementById("modeGuestBtn");
+      const teacherBtn = document.getElementById("modeTeacherBtn");
+      const adminBtn = document.getElementById("modeAdminBtn");
+      const pinBox = document.getElementById("rolePasscodeBox");
+      const pinLabel = document.getElementById("rolePasscodeLabel");
+      const enterBtn = document.getElementById("enterBtn");
+
+      guestBtn.className = "rounded-lg text-slate-300 hover:text-white py-2 text-[11px] font-semibold";
+      teacherBtn.className = "rounded-lg text-slate-300 hover:text-white py-2 text-[11px] font-semibold";
+      adminBtn.className = "rounded-lg text-slate-300 hover:text-white py-2 text-[11px] font-semibold";
+
+      if (mode === "guest") {
+        guestBtn.className = "rounded-lg bg-indigo-600 py-2 text-[11px] font-semibold";
+        pinBox.classList.add("hidden");
+        enterBtn.textContent = "Join Room as Guest";
+        enterBtn.className = enterBtn.className.replace(/bg-(emerald|amber)-600|bg-amber-500/g, "bg-indigo-600");
+      } else if (mode === "teacher") {
+        teacherBtn.className = "rounded-lg bg-emerald-600 py-2 text-[11px] font-semibold";
+        pinBox.classList.remove("hidden");
+        pinLabel.textContent = "Subject Teacher Passcode (Co-Host)";
+        enterBtn.textContent = "Enter as Subject Teacher";
+      } else {
+        adminBtn.className = "rounded-lg bg-amber-500 text-slate-950 py-2 text-[11px] font-semibold";
+        pinBox.classList.remove("hidden");
+        pinLabel.textContent = "Admin Master Passcode (Site Owner)";
+        enterBtn.textContent = "Enter as Admin";
+      }
+    }
+
+    function renderSmileyBar() {
+      const bar = document.getElementById("smileyBar");
+      if (!bar) return;
+      bar.innerHTML = "";
+      SMILEYS.forEach((emoji) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = emoji;
+        btn.title = `Insert ${emoji}`;
+        btn.className = "rounded px-1.5 py-0.5 text-sm hover:bg-slate-800 transition-colors shrink-0";
+        btn.onclick = () => insertSmiley(emoji);
+        bar.appendChild(btn);
+      });
+    }
+
+    function insertSmiley(emoji) {
+      const input = document.getElementById("chatInput");
+      if (!input) return;
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? input.value.length;
+      input.value = input.value.slice(0, start) + emoji + input.value.slice(end);
+      input.focus();
+      const nextPos = start + emoji.length;
+      input.setSelectionRange(nextPos, nextPos);
+    }
+
+    function setPeerDebug(msg) {
+      const el = document.getElementById("peerDebugText");
+      if (el) el.textContent = msg;
+    }
+
+    function randomRoom() {
+      document.getElementById("roomInput").value = "class-" + Math.random().toString(36).substring(2, 7);
+    }
+
+    function copyInviteLink() {
+      const url = new URL(window.location.href);
+      url.searchParams.set("room", currentRoomCode);
+      if (currentSubject) url.searchParams.set("subject", currentSubject);
+      navigator.clipboard?.writeText(url.toString()).then(() => {
+        const btn = document.getElementById("copyInviteBtn");
+        const prev = btn.textContent;
+        btn.textContent = "Invite Link Copied ✓";
+        setTimeout(() => { btn.textContent = prev; }, 2000);
+      }).catch(() => {
+        prompt("Copy this invite link:", url.toString());
+      });
+    }
+
+    function applyRoleUI() {
+      const badge = document.getElementById("roleBadge");
+      const hostDash = document.getElementById("hostDashboard");
+      const dashTitle = document.getElementById("dashboardTitle");
+      const adminRoomsBtn = document.getElementById("adminRoomsBtn");
+      const clearBtn = document.getElementById("clearBoardBtn");
+      const schemeAddForm = document.getElementById("schemeAddForm");
+
+      if (userRole === "admin") {
+        badge.textContent = "ADMIN";
+        badge.className = "rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40";
+        dashTitle.textContent = "Admin Oversight Dashboard";
+        hostDash.classList.remove("hidden");
+        hostDash.classList.add("flex");
+        adminRoomsBtn.classList.remove("hidden");
+        clearBtn.classList.remove("hidden");
+        schemeAddForm.classList.remove("hidden");
+      } else if (userRole === "teacher") {
+        badge.textContent = "TEACHER (CO-HOST)";
+        badge.className = "rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+        dashTitle.textContent = "Teacher Dashboard";
+        hostDash.classList.remove("hidden");
+        hostDash.classList.add("flex");
+        adminRoomsBtn.classList.add("hidden");
+        clearBtn.classList.remove("hidden");
+        schemeAddForm.classList.remove("hidden");
+      } else {
+        badge.textContent = "GUEST";
+        badge.className = "rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40";
+        hostDash.classList.add("hidden");
+        hostDash.classList.remove("flex");
+        adminRoomsBtn.classList.add("hidden");
+        clearBtn.classList.add("hidden");
+        schemeAddForm.classList.add("hidden");
+      }
+      const assignForm = document.getElementById("assignmentCreateForm");
+      if (assignForm) assignForm.classList.toggle("hidden", !isHost);
+      const stuBar = document.getElementById("studentAttendanceBar");
+      if (stuBar) {
+        stuBar.classList.toggle("hidden", isHost);
+        stuBar.classList.toggle("flex", !isHost);
+      }
+      updateStudentAttendanceBar();
+      updatePermissionsUI();
+    }
+
+    function updatePermissionsUI() {
+      const shareBtn = document.getElementById("shareBtn");
+      const lockBadge = document.getElementById("boardLockBadge");
+
+      if (!isHost && !allowGuestShare && !isSharing) {
+        shareBtn.disabled = true;
+        shareBtn.classList.add("opacity-40", "cursor-not-allowed");
+        shareBtn.title = "Screen sharing disabled by Host";
+      } else {
+        shareBtn.disabled = false;
+        shareBtn.classList.remove("opacity-40", "cursor-not-allowed");
+        shareBtn.title = "";
+      }
+
+      if (!isHost && !allowGuestBoard) lockBadge.classList.remove("hidden");
+      else lockBadge.classList.add("hidden");
+    }
+
+    async function verifyRoleWithSupabase(requestedRole, roomCode, passcode) {
+      if (requestedRole === "guest") return "guest";
+      try {
+        const { data, error } = await sbClient.rpc("verify_classroom_role", {
+          p_room_code: roomCode,
+          p_role: requestedRole,
+          p_passcode: passcode || ""
+        });
+        if (!error && (data === "admin" || data === "teacher")) {
+          return data;
+        }
+        return "denied";
+      } catch (e) {
+        console.warn("Role RPC unavailable:", e);
+        return "rpc_missing";
+      }
+    }
+
+    async function joinRoom() {
+      if (!userAgreedToEntry) {
+        alert("Please select 'Yes, I Agree' before entering the classroom.");
+        return;
+      }
+
+      const nameVal = document.getElementById("nameInput").value.trim();
+      const subjectVal = document.getElementById("subjectInput").value.trim();
+      const roomVal = document.getElementById("roomInput").value.trim();
+      const passcodeVal = document.getElementById("pinInput").value.trim();
+
+      if (!nameVal || !roomVal) {
+        alert("Please enter both your name and a room code.");
+        return;
+      }
+
+      sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+      if (lobbyMode !== "guest") {
+        const verified = await verifyRoleWithSupabase(lobbyMode, roomVal, passcodeVal);
+        if (verified === "denied") {
+          alert("Invalid passcode for this classroom/role. Joining cancelled.");
+          return;
+        }
+        if (verified === "rpc_missing") {
+          const proceed = confirm(
+            "The Supabase role-check function (verify_classroom_role) is not set up yet. Continue in local preview as " +
+            lobbyMode.toUpperCase() + "?"
+          );
+          if (!proceed) return;
+          userRole = lobbyMode;
+        } else {
+          userRole = verified;
+        }
+      } else {
+        userRole = "guest";
+      }
+
+      isHost = userRole === "admin" || userRole === "teacher";
+      sessionPasscode = isHost ? passcodeVal : "";
+      myName = nameVal;
+      currentRoomCode = roomVal;
+      currentSubject = subjectVal || roomVal;
+
+      document.getElementById("lobby").classList.add("hidden");
+      document.getElementById("classroom").classList.remove("hidden");
+      document.getElementById("classroom").classList.add("flex");
+      document.getElementById("roomTitle").textContent = roomVal;
+      const subBadge = document.getElementById("subjectBadge");
+      subBadge.textContent = currentSubject;
+      subBadge.classList.remove("hidden");
+      document.getElementById("lessonSubjectInput").value = currentSubject;
+
+      const roleTag = userRole === "admin" ? "Admin" : (userRole === "teacher" ? "Teacher" : "You");
+      document.getElementById("localLabel").textContent = `${myName} (${roleTag})`;
+
+      applyRoleUI();
+      initWhiteboard();
+      registerClassroomIfHost();
+      loadSchemeOfWork();
+      loadSharedPreClassNotes();
+      loadAssignments();
+      loadSessionHistory();
+      recordAttendanceJoin(myPeerId || "local", myName, userRole);
+
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          video: getVideoConstraintsForMode(),
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        });
+      } catch (camErr) {
+        setPeerDebug("Camera unavailable (" + camErr.name + "), trying mic only...");
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+        } catch (micErr) {
+          setPeerDebug("Media permission error: " + micErr.name);
+          localStream = new MediaStream();
+        }
+      }
+
+      const hasCam = localStream.getVideoTracks().length > 0;
+      const hasMic = localStream.getAudioTracks().length > 0;
+      const localVid = document.getElementById("localVideo");
+      localVid.srcObject = localStream;
+      localVid.play().catch(() => {});
+      applyZoomToLocal();
+      startAudioMonitor("local", localStream, true);
+
+      peer = new Peer({ config: { iceServers } });
+      peer.on("error", (err) => setPeerDebug("Peer error: " + (err.type || err.message || err)));
+      peer.on("disconnected", () => {
+        setPeerDebug("Peer disconnected—reconnecting...");
+        peer.reconnect();
+      });
+
+      peer.on("call", (call) => {
+        const callerName = call.metadata?.name || peerNames[call.peer] || "Participant";
+        peerNames[call.peer] = callerName;
+        call.answer(localStream);
+        calls[call.peer] = call;
+        call.on("stream", (remoteStream) => addOrUpdateVideo(call.peer, remoteStream, callerName));
+        call.on("close", () => removeVideo(call.peer));
+      });
+
+      peer.on("open", (id) => {
+        myPeerId = id;
+        if (attendanceMap["local"]) {
+          attendanceMap[id] = { ...attendanceMap["local"], id };
+          delete attendanceMap["local"];
+          renderAttendanceTable();
+        }
+        if (!isHost && waitingRoomEnabled) {
+          isAdmittedToRoom = false;
+          const wrName = document.getElementById("waitingRoomName");
+          if (wrName) wrName.textContent = currentSubject || currentRoomCode;
+          document.getElementById("waitingRoomOverlay")?.classList.remove("hidden");
+        }
+        document.getElementById("statusText").textContent =
+          `Connected (${hasCam ? "Cam OK" : "No Cam"}, ${hasMic ? "Mic OK" : "No Mic"})`;
+        setPeerDebug(isHost ? "Classroom ready." : "Connected to classroom.");
+
+        channel = sbClient.channel("live-class-" + roomVal, {
+          config: { presence: { key: id } }
+        });
+
+        channel.on("presence", { event: "join" }, ({ key, newPresences }) => {
+          if (key === id) return;
+          const person = newPresences[0];
+          const personName = person?.name || "Guest";
+          peerNames[key] = personName;
+          recordAttendanceJoin(key, personName, person?.role || "guest");
+
+          if (isHost && roomLocked && person?.role === "guest") {
+            channel.send({ type: "broadcast", event: "roomLockedNotice", payload: { targetPeerId: key } });
+          }
+
+          if (isHost) {
+            channel.send({
+              type: "broadcast",
+              event: "roomSync",
+              payload: {
+                locked: roomLocked,
+                allowGuestShare,
+                allowGuestBoard,
+                strokes: strokeHistory.slice(-250),
+                poll: activePoll,
+                schemeItems,
+                sharedNotes: sharedPreClassNotes
+              }
+            });
+          }
+
+          const call = peer.call(key, localStream, { metadata: { name: myName } });
+          calls[key] = call;
+          call.on("stream", (remoteStream) => addOrUpdateVideo(key, remoteStream, personName));
+          updateCount();
+        });
+
+        channel.on("presence", { event: "leave" }, ({ key }) => {
+          if (calls[key]) { calls[key].close(); delete calls[key]; }
+          delete raisedHandsMap[key];
+          renderHandsQueue();
+          recordAttendanceLeave(key);
+          removeVideo(key);
+          if (spotlightTarget === key) clearSpotlight();
+          if (activeScreenSharer === key) setFeaturedScreen(null);
+          updateCount();
+        });
+
+        channel.on("broadcast", { event: "hostMuteAll" }, () => {
+          if (isHost) return;
+          const track = localStream?.getAudioTracks()[0];
+          if (track && track.enabled) {
+            track.enabled = false;
+            document.getElementById("micBtn").textContent = "Mic: Muted";
+          }
+          document.getElementById("guestNotice").classList.remove("hidden");
+        });
+
+        channel.on("broadcast", { event: "kickGuest" }, ({ payload }) => {
+          if (!isHost && payload?.targetPeerId === myPeerId) {
+            alert("You were removed from the classroom by the Host.");
+            location.reload();
+          }
+        });
+
+        channel.on("broadcast", { event: "roomSync" }, ({ payload }) => {
+          if (!payload) return;
+          if (!isHost) {
+            roomLocked = Boolean(payload.locked);
+            allowGuestShare = payload.allowGuestShare !== false;
+            allowGuestBoard = payload.allowGuestBoard !== false;
+            updatePermissionsUI();
+            if (Array.isArray(payload.strokes)) {
+              payload.strokes.forEach((s) => { strokeHistory.push(s); drawSegmentFromNorm(s); });
+            }
+            if (payload.poll) { activePoll = payload.poll; renderActivePoll(); }
+          }
+          if (Array.isArray(payload.schemeItems) && payload.schemeItems.length > 0 && schemeItems.length === 0) {
+            schemeItems = payload.schemeItems;
+            renderSchemeList();
+          }
+          if (Array.isArray(payload.sharedNotes) && payload.sharedNotes.length > 0) {
+            sharedPreClassNotes = payload.sharedNotes;
+            renderSharedNotesList();
+          }
+        });
+
+        channel.on("broadcast", { event: "preClassNotesSync" }, ({ payload }) => {
+          if (Array.isArray(payload?.notes)) {
+            sharedPreClassNotes = payload.notes;
+            renderSharedNotesList();
+          }
+        });
+
+        channel.on("broadcast", { event: "schemeUpdate" }, ({ payload }) => {
+          if (Array.isArray(payload?.items)) {
+            schemeItems = payload.items;
+            renderSchemeList();
+          }
+        });
+
+        channel.on("broadcast", { event: "schemeSubjectSync" }, ({ payload }) => {
+          if (!payload?.subject || !Array.isArray(payload.items)) return;
+          const subj = payload.subject.toLowerCase();
+          schemeItems = schemeItems
+            .filter((i) => (i.subject || "").toLowerCase() !== subj)
+            .concat(payload.items)
+            .sort((a, b) => a.week_number - b.week_number || (a.subject || "").localeCompare(b.subject || ""));
+          renderSchemeList();
+        });
+
+        channel.on("broadcast", { event: "slidesSync" }, ({ payload }) => {
+          if (!payload) return;
+          if (payload.active) {
+            currentSlides = payload.slides || [];
+            currentSlideIndex = payload.index || 0;
+            showSlidesStageUI();
+          } else {
+            closeSlidesStage(false);
+          }
+        });
+
+        channel.on("broadcast", { event: "permissionsUpdate" }, ({ payload }) => {
+          if (!isHost && payload) {
+            allowGuestShare = payload.allowGuestShare !== false;
+            allowGuestBoard = payload.allowGuestBoard !== false;
+            updatePermissionsUI();
+          }
+        });
+
+        channel.on("broadcast", { event: "roomLockedNotice" }, ({ payload }) => {
+          if (!isHost && payload?.targetPeerId === myPeerId) {
+            alert("The Host has locked this classroom.");
+            location.reload();
+          }
+        });
+
+        channel.on("broadcast", { event: "screenShareState" }, ({ payload }) => {
+          if (!payload) return;
+          if (payload.sharing) setFeaturedScreen(payload.peerId, payload.name);
+          else if (activeScreenSharer === payload.peerId) setFeaturedScreen(null);
+        });
+
+        channel.on("broadcast", { event: "timerSync" }, ({ payload }) => {
+          if (!payload) return;
+          if (payload.running) runCountdownDisplay(payload.seconds);
+          else stopClassTimer(false);
+        });
+
+        channel.on("broadcast", { event: "pollLaunch" }, ({ payload }) => {
+          if (!payload) return;
+          activePoll = payload; myPollVote = null; renderActivePoll();
+        });
+
+        channel.on("broadcast", { event: "pollVote" }, ({ payload }) => {
+          if (!activePoll || !payload) return;
+          activePoll.votesByPeer[payload.voterId] = payload.optionIndex;
+          renderActivePoll();
+        });
+
+        channel.on("broadcast", { event: "pollClose" }, () => {
+          activePoll = null; myPollVote = null;
+          document.getElementById("activePollCard").classList.add("hidden");
+        });
+
+        channel.on("broadcast", { event: "lowerAllHands" }, () => {
+          Object.keys(raisedHandsMap).forEach((k) => delete raisedHandsMap[k]);
+          renderHandsQueue();
+          document.querySelectorAll("[data-peer-tile] [id^='label-'], #localLabel").forEach((el) => {
+            el.textContent = el.textContent.replace(" ✋", "");
+          });
+          if (handRaised) {
+            handRaised = false;
+            document.getElementById("handBtn").textContent = "Raise Hand";
+          }
+        });
+
+        channel.on("broadcast", { event: "chat" }, ({ payload }) => {
+          appendChat(payload.sender, payload.text, payload.time, payload.msgId);
+        });
+
+        channel.on("broadcast", { event: "chatReaction" }, ({ payload }) => {
+          if (!payload?.msgId || !payload?.emoji) return;
+          applyReactionToMessage(payload.msgId, payload.emoji, payload.reactorId, false);
+        });
+
+        channel.on("broadcast", { event: "hand" }, ({ payload }) => {
+          setHandBadge(payload.peerId, payload.raised, payload.name);
+        });
+
+        channel.on("broadcast", { event: "draw" }, ({ payload }) => {
+          strokeHistory.push(payload); drawSegmentFromNorm(payload);
+        });
+
+        channel.on("broadcast", { event: "clearBoard" }, () => {
+          strokeHistory.length = 0; clearBoard(false);
+        });
+
+        channel.on("broadcast", { event: "waitingRoomKnock" }, ({ payload }) => {
+          if (!isHost || !payload?.peerId) return;
+          waitingQueue[payload.peerId] = {
+            id: payload.peerId,
+            name: payload.name || "Guest",
+            role: payload.role || "guest",
+            knockedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+          };
+          renderWaitingQueue();
+          showToast(`${payload.name || "A guest"} is waiting to enter.`, "amber");
+        });
+
+        channel.on("broadcast", { event: "waitingRoomDecision" }, ({ payload }) => {
+          if (payload?.targetPeerId !== myPeerId) return;
+          if (payload.admitted) {
+            isAdmittedToRoom = true;
+            document.getElementById("waitingRoomOverlay")?.classList.add("hidden");
+            showToast("You have been admitted to the classroom!", "emerald");
+          } else {
+            alert("Your request to join was declined by the Host.");
+            location.reload();
+          }
+        });
+
+        channel.on("broadcast", { event: "waitingRoomState" }, ({ payload }) => {
+          if (!isHost && typeof payload?.enabled === "boolean") {
+            waitingRoomEnabled = payload.enabled;
+          }
+        });
+
+        channel.on("broadcast", { event: "assignmentsSync" }, ({ payload }) => {
+          if (Array.isArray(payload?.items)) {
+            assignmentsList = payload.items;
+            renderAssignmentsList();
+          }
+        });
+
+        channel.on("broadcast", { event: "attendanceSync" }, ({ payload }) => {
+          if (payload?.map && typeof payload.map === "object") {
+            Object.keys(attendanceMap).forEach((k) => delete attendanceMap[k]);
+            Object.assign(attendanceMap, payload.map);
+            renderAttendanceTable();
+          }
+        });
+
+        channel.on("broadcast", { event: "examLaunch" }, ({ payload }) => {
+          if (!payload) return;
+          activeExam = payload;
+          if (!isHost) {
+            prepareStudentExam(payload);
+            showToast(`Exam started: ${payload.title}`, "rose");
+          } else {
+            document.getElementById("endExamBtn")?.classList.remove("hidden");
+          }
+        });
+
+        channel.on("broadcast", { event: "examEnd" }, () => {
+          if (!isHost && studentExamInProgress) {
+            submitStudentExam("Auto-Submitted (Host Ended)");
+          }
+          activeExam = null;
+          document.getElementById("endExamBtn")?.classList.add("hidden");
+          showToast("The exam has been ended by the Host.", "amber");
+        });
+
+        channel.on("broadcast", { event: "malpracticeAlert" }, ({ payload }) => {
+          if (!isHost || !payload) return;
+          malpracticeLogs.unshift(payload);
+          renderMalpracticeLogs();
+          showToast(`⚠️ ${payload.student}: ${payload.type} (Strike ${payload.strikes})`, "rose");
+        });
+
+        channel.on("broadcast", { event: "examSubmission" }, ({ payload }) => {
+          if (!isHost || !payload) return;
+          examResults.unshift(payload);
+          renderExamResults();
+          showToast(`${payload.student} submitted exam (${payload.score}/${payload.total}).`, "emerald");
+        });
+
+        channel.on("broadcast", { event: "boardSnapshotSync" }, ({ payload }) => {
+          if (payload?.snapshot) {
+            boardSnapshots.unshift(payload.snapshot);
+            persistSessionHistory();
+            showToast(`Whiteboard snapshot saved by ${payload.by || "Host"}.`, "indigo");
+          }
+        });
+
+        channel.subscribe(async (status) => {
+          if (status === "SUBSCRIBED") {
+            await channel.track({ peerId: id, name: myName, role: userRole });
+            updateCount();
+          }
+        });
+      });
+    }
+
+    async function registerClassroomIfHost() {
+      if (!isHost || !sbClient) return;
+      try {
+        const { error } = await sbClient.rpc("upsert_classroom_rpc", {
+          p_room_code: currentRoomCode,
+          p_role: userRole,
+          p_passcode: sessionPasscode,
+          p_subject: currentSubject,
+          p_teacher_name: myName
+        });
+        if (error) throw error;
+      } catch (_) {}
+    }
+
+    function openSharedNotesModal() {
+      document.getElementById("sharedNotesModal").classList.remove("hidden");
+      renderSharedNotesList();
+    }
+
+    function closeSharedNotesModal() {
+      document.getElementById("sharedNotesModal").classList.add("hidden");
+    }
+
+    async function loadSharedPreClassNotes() {
+      const storageKey = `preclass_notes_${currentRoomCode}`;
+      try {
+        const { data, error } = await sbClient
+          .from("shared_notes")
+          .select("*")
+          .eq("room_code", currentRoomCode)
+          .order("created_at", { ascending: false });
+        if (!error && Array.isArray(data) && data.length > 0) {
+          sharedPreClassNotes = data;
+          renderSharedNotesList();
+          return;
+        }
+      } catch (_) {}
+
+      const cached = localStorage.getItem(storageKey);
+      if (cached) {
+        try { sharedPreClassNotes = JSON.parse(cached); } catch (_) {}
+      }
+      renderSharedNotesList();
+    }
+
+    async function publishPreClassNotes() {
+      if (!isHost || !generatedPack) return;
+      const entry = {
+        id: String(Date.now()),
+        room_code: currentRoomCode,
+        subject: generatedPack.subject || currentSubject,
+        topic: generatedPack.topic,
+        teacher_name: myName,
+        notes: generatedPack.notes || "",
+        objectives: generatedPack.objectives || [],
+        published_at: new Date().toLocaleString()
+      };
+
+      try {
+        const { error } = await sbClient.rpc("publish_shared_note_rpc", {
+          p_room_code: entry.room_code,
+          p_role: userRole,
+          p_passcode: sessionPasscode,
+          p_subject: entry.subject,
+          p_topic: entry.topic,
+          p_teacher_name: entry.teacher_name,
+          p_notes: entry.notes,
+          p_objectives: entry.objectives
+        });
+        if (error) throw error;
+      } catch (_) {}
+
+      sharedPreClassNotes.unshift(entry);
+      localStorage.setItem(`preclass_notes_${currentRoomCode}`, JSON.stringify(sharedPreClassNotes));
+      channel?.send({
+        type: "broadcast",
+        event: "preClassNotesSync",
+        payload: { notes: sharedPreClassNotes }
+      });
+      renderSharedNotesList();
+      alert("Pre-class notes shared with students (answers & marking guides excluded)!");
+    }
+
+    function renderSharedNotesList() {
+      const list = document.getElementById("sharedNotesList");
+      if (!list) return;
+      if (!sharedPreClassNotes || sharedPreClassNotes.length === 0) {
+        list.innerHTML = `<p class="text-slate-400">No pre-class notes have been shared for this classroom yet.</p>`;
+        return;
+      }
+      list.innerHTML = sharedPreClassNotes.map((n) => `
+        <div class="rounded-xl bg-slate-800/80 border border-slate-700 p-4 space-y-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="text-xs font-bold text-indigo-300">${n.subject} — ${n.topic}</span>
+            <span class="text-[11px] text-slate-400">By ${n.teacher_name || "Teacher"}</span>
+          </div>
+          ${Array.isArray(n.objectives) && n.objectives.length > 0 ? `
+            <div class="text-xs text-emerald-300">
+              <strong>Objectives:</strong> ${n.objectives.join(" • ")}
+            </div>` : ""}
+          <p class="whitespace-pre-line text-slate-200 leading-relaxed">${n.notes}</p>
+        </div>`).join("");
+    }
+
+    let activeSchemeSubject = "ALL";
+
+    function setSchemeSubjectFilter(subject) {
+      activeSchemeSubject = subject || "ALL";
+      renderSchemeList();
+    }
+
+    function getFilteredSchemeItems() {
+      if (!activeSchemeSubject || activeSchemeSubject === "ALL") return schemeItems;
+      return schemeItems.filter(
+        (item) => (item.subject || currentSubject || "").toLowerCase() === activeSchemeSubject.toLowerCase()
+      );
+    }
+
+    function openSchemeModal() {
+      document.getElementById("schemeModal").classList.remove("hidden");
+      const subjInput = document.getElementById("schemeSubjectInput");
+      if (subjInput && !subjInput.value) subjInput.value = currentSubject || "Art";
+      document.getElementById("schemeSubtitle").textContent =
+        isHost
+          ? `Constant syllabus for ${currentSubject} — you can add, remove, or mark lessons taught.`
+          : `Read-only syllabus for ${currentSubject}.`;
+      renderSchemeList();
+    }
+
+    function closeSchemeModal() {
+      document.getElementById("schemeModal").classList.add("hidden");
+    }
+
+    async function loadSchemeOfWork(subjectFilter = "ALL") {
+      const storageKey = `sow_${currentRoomCode}_${(subjectFilter || "all").toLowerCase()}`;
+      try {
+        let query = sbClient
+          .from("scheme_of_work")
+          .select("*")
+          .eq("room_code", currentRoomCode)
+          .order("week_number", { ascending: true });
+        if (subjectFilter && subjectFilter !== "ALL") {
+          query = query.eq("subject", subjectFilter);
+        }
+        const { data, error } = await query;
+        if (!error && Array.isArray(data)) {
+          schemeItems = data;
+          renderSchemeList();
+          return;
+        }
+      } catch (_) {}
+
+      const cached = localStorage.getItem(storageKey) || localStorage.getItem(`sow_${currentRoomCode}`);
+      if (cached) {
+        try { schemeItems = JSON.parse(cached); } catch (_) {}
+      }
+      renderSchemeList();
+    }
+
+    function persistSchemeLocalAndBroadcast(subject = currentSubject) {
+      const cleanSubject = (subject || currentSubject || "General").trim();
+      const key = `sow_${currentRoomCode}_${cleanSubject.toLowerCase()}`;
+      const subjectItems = schemeItems.filter(
+        (i) => (i.subject || currentSubject || "General").toLowerCase() === cleanSubject.toLowerCase()
+      );
+      localStorage.setItem(key, JSON.stringify(subjectItems));
+      localStorage.setItem(`sow_${currentRoomCode}`, JSON.stringify(schemeItems));
+      channel?.send({
+        type: "broadcast",
+        event: "schemeSubjectSync",
+        payload: { subject: cleanSubject, items: subjectItems }
+      });
+    }
+
+    async function addSchemeItem() {
+      if (!isHost) return;
+      const week = Number(document.getElementById("schemeWeekInput").value) || 1;
+      const topic = document.getElementById("schemeTopicInput").value.trim();
+      const subject = (document.getElementById("schemeSubjectInput")?.value || currentSubject || "General").trim();
+      if (!topic) return;
+
+      const newItem = {
+        id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+        room_code: currentRoomCode,
+        subject,
+        week_number: week,
+        topic,
+        status: "upcoming"
+      };
+
+      try {
+        const { error } = await sbClient.rpc("save_scheme_item_rpc", {
+          p_room_code: newItem.room_code,
+          p_role: userRole,
+          p_passcode: sessionPasscode,
+          p_id: newItem.id,
+          p_subject: newItem.subject,
+          p_week_number: newItem.week_number,
+          p_topic: newItem.topic,
+          p_status: newItem.status
+        });
+        if (error) throw error;
+      } catch (_) {}
+
+      schemeItems.push(newItem);
+      schemeItems.sort((a, b) => a.week_number - b.week_number || (a.subject || "").localeCompare(b.subject || ""));
+      document.getElementById("schemeTopicInput").value = "";
+      persistSchemeLocalAndBroadcast(subject);
+      renderSchemeList();
+    }
+
+    async function toggleSchemeStatus(itemId) {
+      if (!isHost) return;
+      const item = schemeItems.find((x) => x.id === itemId);
+      if (!item) return;
+      item.status = item.status === "completed" ? "in_progress" : (item.status === "in_progress" ? "upcoming" : "completed");
+      try {
+        const { error } = await sbClient.rpc("save_scheme_item_rpc", {
+          p_room_code: currentRoomCode,
+          p_role: userRole,
+          p_passcode: sessionPasscode,
+          p_id: item.id,
+          p_subject: item.subject || currentSubject,
+          p_week_number: item.week_number,
+          p_topic: item.topic,
+          p_status: item.status
+        });
+        if (error) throw error;
+      } catch (_) {}
+      persistSchemeLocalAndBroadcast();
+      renderSchemeList();
+    }
+
+    async function removeSchemeItem(itemId) {
+      if (!isHost) return;
+      schemeItems = schemeItems.filter((x) => x.id !== itemId);
+      try {
+        const { error } = await sbClient.rpc("delete_scheme_item_rpc", {
+          p_room_code: currentRoomCode,
+          p_role: userRole,
+          p_passcode: sessionPasscode,
+          p_id: itemId
+        });
+        if (error) throw error;
+      } catch (_) {}
+      persistSchemeLocalAndBroadcast();
+      renderSchemeList();
+    }
+
+    function renderSchemeSubjectTabs() {
+      const tabs = document.getElementById("schemeSubjectTabs");
+      if (!tabs) return;
+      const subjects = ["ALL"];
+      schemeItems.forEach((item) => {
+        const s = (item.subject || currentSubject || "General").trim();
+        if (s && !subjects.some((x) => x.toLowerCase() === s.toLowerCase())) {
+          subjects.push(s);
+        }
+      });
+      tabs.innerHTML = subjects.map((subj) => {
+        const active = (activeSchemeSubject || "ALL").toLowerCase() === subj.toLowerCase();
+        const cls = active
+          ? "rounded-full bg-emerald-600 text-white px-2.5 py-0.5 font-semibold"
+          : "rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-0.5";
+        return `<button type="button" onclick="setSchemeSubjectFilter('${subj.replace(/'/g, "\\'")}')" class="${cls}">${subj === "ALL" ? "All Subjects" : subj}</button>`;
+      }).join("");
+    }
+
+    function renderSchemeList() {
+      renderSchemeSubjectTabs();
+      const list = document.getElementById("schemeList");
+      const progressText = document.getElementById("schemeProgressText");
+      const progressBar = document.getElementById("schemeProgressBar");
+      if (!list) return;
+
+      const visibleItems = getFilteredSchemeItems();
+      const total = visibleItems.length;
+      const done = visibleItems.filter((i) => i.status === "completed").length;
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+      if (progressText) progressText.textContent = `${done} / ${total} completed (${pct}%)`;
+      if (progressBar) progressBar.style.width = `${pct}%`;
+
+      if (total === 0) {
+        list.innerHTML = `<p class="text-slate-400">No scheme of work items added yet.</p>`;
+        return;
+      }
+
+      list.innerHTML = visibleItems.map((item) => {
+        const badge = item.status === "completed"
+          ? `<span class="rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-semibold">Completed ✓</span>`
+          : (item.status === "in_progress"
+            ? `<span class="rounded-full bg-amber-500/20 text-amber-300 px-2 py-0.5 text-[10px] font-semibold">In Progress</span>`
+            : `<span class="rounded-full bg-slate-700 text-slate-300 px-2 py-0.5 text-[10px] font-semibold">Upcoming</span>`);
+
+        const controls = isHost ? `
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="toggleSchemeStatus('${item.id}')"
+              class="rounded bg-slate-700 hover:bg-emerald-600 px-2 py-1 text-[10px]">
+              Next Status
+            </button>
+            <button type="button" onclick="removeSchemeItem('${item.id}')"
+              class="rounded bg-slate-700 hover:bg-rose-600 px-2 py-1 text-[10px]">
+              Remove
+            </button>
+          </div>` : "";
+
+        return `
+          <div class="flex items-center justify-between gap-2 bg-slate-800/80 border border-slate-700 rounded-xl px-3.5 py-2.5">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-[11px] font-bold text-indigo-300">Week ${item.week_number}</span>
+                <span class="rounded-full bg-slate-700 text-slate-200 px-2 py-0.5 text-[10px] font-semibold">${item.subject || currentSubject}</span>
+                ${badge}
+              </div>
+              <p class="text-slate-100 font-medium mt-0.5">${item.topic}</p>
+            </div>
+            ${controls}
+          </div>`;
+      }).join("");
+    }
+
+    function openLessonPackModal() {
+      if (!isHost) return;
+      document.getElementById("lessonPackModal").classList.remove("hidden");
+      loadSavedLessons();
+    }
+
+    function closeLessonPackModal() {
+      document.getElementById("lessonPackModal").classList.add("hidden");
+    }
+
+    function canDeleteLessonRow(row) {
+      if (userRole === "admin") return true;
+      if (userRole === "teacher") {
+        // Teachers can delete their own saved lessons (by teacher name match)
+        return (row.teacher_name || "").toLowerCase() === (myName || "").toLowerCase();
+      }
+      return false;
+    }
+
+    function createSavedLessonChip(row, isLocal = false) {
+      const chip = document.createElement("div");
+      chip.className = isLocal
+        ? "inline-flex items-center gap-1 rounded-full bg-slate-800 border border-amber-500/40 pl-3 pr-1.5 py-0.5 text-[11px] text-amber-200"
+        : "inline-flex items-center gap-1 rounded-full bg-slate-800 border border-slate-700 pl-3 pr-1.5 py-0.5 text-[11px] text-slate-200";
+
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "hover:text-emerald-300 py-0.5 text-left";
+      openBtn.textContent = isLocal
+        ? `${row.subject}: ${row.topic} (Local)`
+        : `${row.subject}: ${row.topic}`;
+      openBtn.onclick = () => {
+        generatedPack = { ...row.lesson_pack, topic: row.topic, subject: row.subject, _id: row.id || null, _isLocal: isLocal, _created_at: row.created_at || null };
+        renderLessonPack(generatedPack);
+        document.getElementById("lessonPackActions").classList.remove("hidden");
+      };
+      chip.appendChild(openBtn);
+
+      if (canDeleteLessonRow(row)) {
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.title = "Delete this AI lesson";
+        delBtn.className = "rounded-full bg-rose-600/80 hover:bg-rose-500 text-white px-1.5 py-0.5 text-[10px] font-bold leading-none ml-0.5";
+        delBtn.textContent = "×";
+        delBtn.onclick = (e) => {
+          e.stopPropagation();
+          deleteSavedLesson(row, isLocal);
+        };
+        chip.appendChild(delBtn);
+      }
+
+      return chip;
+    }
+
+    function deleteLocalSavedLesson(row) {
+      try {
+        const key = getLocalSavedLessonsKey();
+        const existing = JSON.parse(localStorage.getItem(key) || "[]");
+        const filtered = existing.filter((r) => {
+          if (row.id && r.id) return r.id !== row.id;
+          if (row.created_at && r.created_at) {
+            return !(r.created_at === row.created_at && r.topic === row.topic && r.subject === row.subject);
+          }
+          return !(r.topic === row.topic && r.subject === row.subject);
+        });
+        localStorage.setItem(key, JSON.stringify(filtered));
+      } catch (_) {}
+    }
+
+    async function deleteSavedLesson(row, isLocal = false) {
+      if (!canDeleteLessonRow(row)) {
+        showToast("Only the Admin or the lesson owner can delete this AI lesson.", "rose");
+        return;
+      }
+
+      const label = `${row.subject || "Lesson"}: ${row.topic || "Untitled"}`;
+      if (!confirm(`Delete AI lesson "${label}"? This cannot be undone.`)) return;
+
+      if (isLocal) {
+        deleteLocalSavedLesson(row);
+        showToast(`Deleted local AI lesson "${row.topic}".`, "rose");
+        if (generatedPack && generatedPack.topic === row.topic && generatedPack.subject === row.subject) {
+          generatedPack = null;
+          document.getElementById("lessonPackContent").innerHTML = `<p class="text-slate-400">Lesson deleted. Select another saved lesson or generate a new pack.</p>`;
+          document.getElementById("lessonPackActions").classList.add("hidden");
+        }
+        loadSavedLessons();
+        return;
+      }
+
+      let deletedInCloud = false;
+      let cloudErrorMsg = "";
+
+      if (sbClient) {
+        try {
+          const { error } = await sbClient.rpc("delete_saved_lesson_rpc", {
+            p_room_code: currentRoomCode,
+            p_role: userRole,
+            p_passcode: sessionPasscode,
+            p_id: row.id
+          });
+          if (error) throw error;
+          deletedInCloud = true;
+        } catch (rpcErr) {
+          cloudErrorMsg = rpcErr.message || "";
+          try {
+            const { error: delErr } = await sbClient
+              .from("saved_lessons")
+              .delete()
+              .eq("id", row.id);
+            if (!delErr) {
+              deletedInCloud = true;
+              cloudErrorMsg = "";
+            }
+          } catch (_) {}
+        }
+      }
+
+      // Always remove matching local fallback copy if present
+      deleteLocalSavedLesson(row);
+
+      if (deletedInCloud) {
+        showToast(`Deleted AI lesson "${row.topic}".`, "emerald");
+      } else {
+        showToast(
+          cloudErrorMsg
+            ? `Removed locally. Cloud delete needs delete_saved_lesson_rpc SQL (${cloudErrorMsg}).`
+            : "Removed locally. Run the delete_saved_lesson_rpc SQL in Supabase for cloud deletion.",
+          "amber"
+        );
+      }
+
+      if (generatedPack && ((row.id && generatedPack._id === row.id) || (generatedPack.topic === row.topic && generatedPack.subject === row.subject))) {
+        generatedPack = null;
+        document.getElementById("lessonPackContent").innerHTML = `<p class="text-slate-400">Lesson deleted. Select another saved lesson or generate a new pack.</p>`;
+        document.getElementById("lessonPackActions").classList.add("hidden");
+      }
+
+      loadSavedLessons();
+    }
+
+    async function loadSavedLessons() {
+      if (!isHost || !sbClient) return;
+      const list = document.getElementById("savedLessonsList");
+      const subj = document.getElementById("lessonSubjectInput").value.trim().toLowerCase();
+      list.innerHTML = `<span class="text-slate-400 text-[11px]">Loading saved lessons...</span>`;
+
+      try {
+        let query = sbClient.from("saved_lessons").select("*").order("created_at", { ascending: false }).limit(50);
+        if (subj) query = query.ilike("subject", `%${subj}%`);
+        const { data, error } = await query;
+        if (error) throw error;
+
+        if (!data || data.length === 0) {
+          list.innerHTML = `<span class="text-slate-500 text-[11px]">No saved lessons found for this subject yet.</span>`;
+          return;
+        }
+
+        list.innerHTML = "";
+        data.forEach((row) => {
+          list.appendChild(createSavedLessonChip(row, false));
+        });
+      } catch (e) {
+        const localRows = loadLocalSavedLessons(subj);
+        if (localRows.length > 0) {
+          list.innerHTML = "";
+          localRows.forEach((row) => {
+            list.appendChild(createSavedLessonChip(row, true));
+          });
+        } else {
+          list.innerHTML = `<span class="text-amber-300 text-[11px]">Supabase <code>saved_lessons</code> table not found yet — run the SQL script to enable cloud saving.</span>`;
+        }
+      }
+    }
+
+    async function generateLessonPack() {
+      if (!isHost) return;
+      const topic = document.getElementById("lessonTopicInput").value.trim();
+      const subject = document.getElementById("lessonSubjectInput").value.trim() || currentSubject || "General";
+      if (!topic) { alert("Please enter a lesson topic first."); return; }
+
+      const btn = document.getElementById("generatePackBtn");
+      const content = document.getElementById("lessonPackContent");
+      btn.disabled = true;
+      btn.textContent = "Generating...";
+      content.innerHTML = `<p class="text-emerald-300 animate-pulse">Building notes, objectives, objective & theory questions, graded past questions, and slides...</p>`;
+
+      try {
+        const res = await fetch(`${SUPABASE_URL}/functions/v1/generate-lesson`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${SUPABASE_ANON_KEY}`
+          },
+          body: JSON.stringify({ topic, subject })
+        });
+
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || "Could not generate lesson pack");
+
+        generatedPack = { ...data, topic, subject };
+        renderLessonPack(generatedPack);
+        document.getElementById("lessonPackActions").classList.remove("hidden");
+      } catch (err) {
+        content.innerHTML = `<p class="text-rose-400">Error: ${err.message}</p>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Generate Pack";
+      }
+    }
+
+    function getLocalSavedLessonsKey() {
+      return `saved_lessons_${currentRoomCode || "global"}`;
+    }
+
+    function saveLessonLocalFallback(row) {
+      try {
+        const existing = JSON.parse(localStorage.getItem(getLocalSavedLessonsKey()) || "[]");
+        existing.unshift(row);
+        localStorage.setItem(getLocalSavedLessonsKey(), JSON.stringify(existing.slice(0, 50)));
+      } catch (_) {}
+    }
+
+    function loadLocalSavedLessons(subjFilter = "") {
+      try {
+        const rows = JSON.parse(localStorage.getItem(getLocalSavedLessonsKey()) || "[]");
+        if (!subjFilter) return rows;
+        return rows.filter((r) => (r.subject || "").toLowerCase().includes(subjFilter));
+      } catch (_) {
+        return [];
+      }
+    }
+
+    async function saveLessonToLibrary() {
+      if (!isHost || !generatedPack || !sbClient) return;
+      const row = {
+        subject: generatedPack.subject || currentSubject,
+        topic: generatedPack.topic,
+        teacher_name: myName,
+        lesson_pack: generatedPack,
+        created_at: new Date().toISOString()
+      };
+      try {
+        const { error } = await sbClient.rpc("save_lesson_rpc", {
+          p_room_code: currentRoomCode,
+          p_role: userRole,
+          p_passcode: sessionPasscode,
+          p_subject: row.subject,
+          p_topic: row.topic,
+          p_teacher_name: row.teacher_name,
+          p_lesson_pack: row.lesson_pack
+        });
+        if (error) throw error;
+        saveLessonLocalFallback(row);
+        showToast("Lesson saved permanently to library!", "emerald");
+        loadSavedLessons();
+      } catch (e) {
+        saveLessonLocalFallback(row);
+        showToast("Saved locally. Verify Supabase RPC setup for cloud persistence.", "amber");
+        loadSavedLessons();
+      }
+    }
+
+    function renderLessonPack(pack) {
+      const el = document.getElementById("lessonPackContent");
+      const renderTier = (title, items = []) => `
+        <div class="space-y-2">
+          <h5 class="font-semibold text-amber-300">${title}</h5>
+          ${items.map((q, i) => `
+            <div class="rounded-lg bg-slate-800/80 p-3 space-y-1">
+              <p class="font-medium">Q${i + 1}: ${q.question}</p>
+              <p class="text-xs text-emerald-300">Answer / Solution: ${q.solution}</p>
+            </div>`).join("")}
+        </div>`;
+
+      const slidesCount = Array.isArray(pack.slides) ? pack.slides.length : 0;
+
+      el.innerHTML = `
+        <div class="space-y-2">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <h4 class="text-base font-bold text-white">${pack.topic} (${pack.subject})</h4>
+            <span class="rounded-full bg-amber-500/20 text-amber-300 px-2.5 py-0.5 text-[11px] font-semibold">
+              ${slidesCount} Slides Ready
+            </span>
+          </div>
+          <div class="rounded-xl bg-slate-800/70 p-3.5 whitespace-pre-line leading-relaxed">${pack.notes || ""}</div>
+        </div>
+        <div class="space-y-1.5">
+          <h5 class="font-semibold text-emerald-300">Learning Objectives</h5>
+          <ul class="list-disc pl-5 space-y-1">${(pack.objectives || []).map((o) => `<li>${o}</li>`).join("")}</ul>
+        </div>
+        <div class="space-y-2">
+          <h5 class="font-semibold text-indigo-300">Objective Questions (With Answers)</h5>
+          ${(pack.objectiveQuestions || []).map((q, i) => `
+            <div class="rounded-lg bg-slate-800/80 p-3 space-y-1">
+              <p class="font-medium">${i + 1}. ${q.question}</p>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs text-slate-300 pl-2">
+                ${(q.options || []).map((opt) => `<span>${opt}</span>`).join("")}
+              </div>
+              <p class="text-xs text-emerald-300 pt-1">Answer: <strong>${q.answer}</strong> — ${q.explanation || ""}</p>
+            </div>`).join("")}
+        </div>
+        <div class="space-y-2">
+          <h5 class="font-semibold text-indigo-300">Theory Questions (With Marking Guide)</h5>
+          ${(pack.theoryQuestions || []).map((q, i) => `
+            <div class="rounded-lg bg-slate-800/80 p-3 space-y-1">
+              <p class="font-medium">${i + 1}. ${q.question}</p>
+              <p class="text-xs text-emerald-300">Marking Guide: ${q.markingGuide}</p>
+            </div>`).join("")}
+        </div>
+        <div class="space-y-3">
+          <h4 class="font-bold text-white">Past / Practice Questions (Simple → Difficult)</h4>
+          ${renderTier("Simple", pack.gradedPastQuestions?.simple)}
+          ${renderTier("Moderate", pack.gradedPastQuestions?.moderate)}
+          ${renderTier("Difficult", pack.gradedPastQuestions?.difficult)}
+        </div>`;
+    }
+
+    function startPresentingSlides() {
+      if (!isHost || !generatedPack) return;
+      currentSlides = Array.isArray(generatedPack.slides) && generatedPack.slides.length > 0
+        ? generatedPack.slides
+        : [{ title: generatedPack.topic, bullets: [generatedPack.notes?.slice(0, 220) || "Lesson notes"] }];
+      currentSlideIndex = 0;
+      closeLessonPackModal();
+      showSlidesStageUI();
+      channel?.send({
+        type: "broadcast",
+        event: "slidesSync",
+        payload: { active: true, slides: currentSlides, index: currentSlideIndex }
+      });
+    }
+
+    function showSlidesStageUI() {
+      document.getElementById("videoGrid").classList.add("hidden");
+      document.getElementById("whiteboardArea").classList.add("hidden");
+      document.getElementById("whiteboardArea").classList.remove("flex");
+      const stage = document.getElementById("slidesStageArea");
+      stage.classList.remove("hidden");
+      stage.classList.add("flex");
+      boardVisible = false;
+
+      if (isHost) {
+        document.getElementById("prevSlideBtn").classList.remove("hidden");
+        document.getElementById("nextSlideBtn").classList.remove("hidden");
+        document.getElementById("closeSlidesBtn").classList.remove("hidden");
+      } else {
+        document.getElementById("prevSlideBtn").classList.add("hidden");
+        document.getElementById("nextSlideBtn").classList.add("hidden");
+        document.getElementById("closeSlidesBtn").classList.add("hidden");
+      }
+      renderCurrentSlide();
+    }
+
+    function changeSlide(delta) {
+      if (!isHost || currentSlides.length === 0) return;
+      currentSlideIndex = Math.max(0, Math.min(currentSlides.length - 1, currentSlideIndex + delta));
+      renderCurrentSlide();
+      channel?.send({
+        type: "broadcast",
+        event: "slidesSync",
+        payload: { active: true, slides: currentSlides, index: currentSlideIndex }
+      });
+    }
+
+    function renderCurrentSlide() {
+      const slide = currentSlides[currentSlideIndex];
+      if (!slide) return;
+      document.getElementById("slideCounterBadge").textContent = `Slide ${currentSlideIndex + 1} / ${currentSlides.length}`;
+      document.getElementById("slideTitleText").textContent = slide.title || "Slide";
+      document.getElementById("slideBulletsList").innerHTML = (slide.bullets || []).map((b) => `<li>${b}</li>`).join("");
+    }
+
+    function closeSlidesStage(broadcastIt) {
+      const stage = document.getElementById("slidesStageArea");
+      stage.classList.add("hidden");
+      stage.classList.remove("flex");
+      document.getElementById("videoGrid").classList.remove("hidden");
+      if (broadcastIt && isHost) {
+        channel?.send({
+          type: "broadcast",
+          event: "slidesSync",
+          payload: { active: false }
+        });
+      }
+    }
+
+    function shareLessonNotesToChat() {
+      if (!isHost || !generatedPack) return;
+      const summaryText = `📚 Lesson Notes — ${generatedPack.topic}:
+${generatedPack.notes}`;
+      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const msgId = "msg-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+      appendChat(myName, summaryText, time, msgId);
+      channel?.send({
+        type: "broadcast",
+        event: "chat",
+        payload: { sender: myName, text: summaryText, time, msgId }
+      });
+      closeLessonPackModal();
+    }
+
+    async function adminResetTeacherPasscode() {
+      if (userRole !== "admin" || !sbClient) return;
+      const roomCode = (document.getElementById("adminResetRoomInput")?.value || currentRoomCode).trim();
+      const newPass = (document.getElementById("adminResetPassInput")?.value || "").trim();
+      if (!roomCode || !newPass) {
+        showToast("Enter both room code and new teacher passcode.", "rose");
+        return;
+      }
+      try {
+        const { error } = await sbClient.rpc("admin_reset_teacher_passcode_rpc", {
+          p_room_code: roomCode,
+          p_admin_passcode: sessionPasscode,
+          p_new_teacher_passcode: newPass
+        });
+        if (error) throw error;
+        document.getElementById("adminResetPassInput").value = "";
+        showToast(`Teacher passcode reset for "${roomCode}".`, "emerald");
+      } catch (e) {
+        showToast("Reset failed: " + (e.message || "Run the admin_reset_teacher_passcode_rpc SQL first."), "rose");
+      }
+    }
+
+    async function openAdminModal() {
+      if (userRole !== "admin") return;
+      const resetRoomInput = document.getElementById("adminResetRoomInput");
+      if (resetRoomInput && !resetRoomInput.value) resetRoomInput.value = currentRoomCode;
+      document.getElementById("adminModal").classList.remove("hidden");
+      const list = document.getElementById("adminRoomsList");
+      list.innerHTML = `<p class="text-slate-400">Loading classrooms...</p>`;
+      try {
+        const { data, error } = await sbClient.from("classrooms").select("*").order("room_code");
+        if (error) throw error;
+        if (!data || data.length === 0) {
+          list.innerHTML = `<p class="text-slate-400">No classrooms registered yet.</p>`;
+          return;
+        }
+        list.innerHTML = data.map((r) => `
+          <div class="flex items-center justify-between gap-2 bg-slate-800/80 border border-slate-700 rounded-xl px-4 py-2.5">
+            <div>
+              <p class="font-semibold text-white">${r.subject || r.room_code}</p>
+              <p class="text-[11px] text-slate-400">Room: ${r.room_code} • Teacher: ${r.teacher_name || "Unassigned"}</p>
+            </div>
+            <button type="button" onclick="enterRoomAsAdmin('${r.room_code}', '${(r.subject || "").replace(/'/g, "")}')"
+              class="rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 px-3 py-1 text-xs font-semibold">
+              Inspect
+            </button>
+          </div>`).join("");
+      } catch (e) {
+        list.innerHTML = `<p class="text-amber-300">Create the classrooms table in Supabase to browse all rooms here.</p>`;
+      }
+    }
+
+    function closeAdminModal() {
+      document.getElementById("adminModal").classList.add("hidden");
+    }
+
+    function enterRoomAsAdmin(code, subject) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("room", code);
+      if (subject) url.searchParams.set("subject", subject);
+      window.open(url.toString(), "_blank");
+    }
+
+    function startClassTimer(seconds) {
+      if (!isHost) return;
+      runCountdownDisplay(seconds);
+      channel?.send({ type: "broadcast", event: "timerSync", payload: { running: true, seconds } });
+    }
+
+    function runCountdownDisplay(seconds) {
+      clearInterval(timerInterval);
+      remainingSeconds = seconds;
+      const badge = document.getElementById("timerBadge");
+      badge.classList.remove("hidden");
+      const tick = () => {
+        const mins = String(Math.floor(remainingSeconds / 60)).padStart(2, "0");
+        const secs = String(remainingSeconds % 60).padStart(2, "0");
+        badge.textContent = `${mins}:${secs}`;
+        if (remainingSeconds <= 0) { clearInterval(timerInterval); badge.textContent = "Time's Up"; return; }
+        remainingSeconds -= 1;
+      };
+      tick();
+      timerInterval = setInterval(tick, 1000);
+    }
+
+    function stopClassTimer(broadcastIt = true) {
+      clearInterval(timerInterval);
+      remainingSeconds = 0;
+      document.getElementById("timerBadge").classList.add("hidden");
+      if (broadcastIt && isHost) channel?.send({ type: "broadcast", event: "timerSync", payload: { running: false, seconds: 0 } });
+    }
+
+    function togglePollCreator() {
+      if (!isHost) return;
+      document.getElementById("pollCreatorBox").classList.toggle("hidden");
+    }
+
+    function launchPoll() {
+      if (!isHost) return;
+      const q = document.getElementById("pollQuestionInput").value.trim();
+      const opts = document.getElementById("pollOptionsInput").value.split(",").map((s) => s.trim()).filter(Boolean);
+      if (!q || opts.length < 2) { alert("Enter a question and at least 2 options."); return; }
+      activePoll = { question: q, options: opts, votesByPeer: {} };
+      myPollVote = null;
+      renderActivePoll();
+      document.getElementById("pollCreatorBox").classList.add("hidden");
+      channel?.send({ type: "broadcast", event: "pollLaunch", payload: activePoll });
+    }
+
+    function submitPollVote(optionIndex) {
+      if (!activePoll) return;
+      myPollVote = optionIndex;
+      const voterId = myPeerId || "local";
+      activePoll.votesByPeer[voterId] = optionIndex;
+      renderActivePoll();
+      channel?.send({ type: "broadcast", event: "pollVote", payload: { voterId, optionIndex } });
+    }
+
+    function closePoll() {
+      if (!isHost) return;
+      activePoll = null; myPollVote = null;
+      document.getElementById("activePollCard").classList.add("hidden");
+      channel?.send({ type: "broadcast", event: "pollClose", payload: {} });
+    }
+
+    function renderActivePoll() {
+      const card = document.getElementById("activePollCard");
+      if (!activePoll) { card.classList.add("hidden"); return; }
+      card.classList.remove("hidden");
+      document.getElementById("pollTitleText").textContent = activePoll.question;
+      const votes = Object.values(activePoll.votesByPeer || {});
+      document.getElementById("pollTotalVotes").textContent = `${votes.length} ${votes.length === 1 ? "vote" : "votes"}`;
+      const list = document.getElementById("pollChoicesList");
+      list.innerHTML = "";
+      activePoll.options.forEach((opt, idx) => {
+        const count = votes.filter((v) => v === idx).length;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = myPollVote === idx
+          ? "rounded-lg bg-indigo-600 border border-indigo-400 px-3 py-1.5 text-xs font-semibold text-white"
+          : "rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1.5 text-xs text-slate-200";
+        btn.textContent = `${opt} (${count})`;
+        btn.onclick = () => submitPollVote(idx);
+        list.appendChild(btn);
+      });
+    }
+
+    function recoverConnection() {
+      setPeerDebug("Reconnecting signaling & media...");
+      if (peer && peer.disconnected) peer.reconnect();
+      if (channel && channel.state !== "joined") channel.subscribe();
+      unmuteIncomingAudio();
+    }
+
+    function hostMuteAll() {
+      if (!isHost) return;
+      document.querySelectorAll("[data-peer-tile] video").forEach((vidEl) => { vidEl.muted = true; });
+      channel?.send({ type: "broadcast", event: "hostMuteAll", payload: { by: myName } });
+      setPeerDebug("Muted all guests.");
+    }
+
+    function toggleLockRoom() {
+      if (!isHost) return;
+      roomLocked = !roomLocked;
+      document.getElementById("lockRoomBtn").textContent = roomLocked ? "Room: Locked" : "Room: Open";
+      channel?.send({
+        type: "broadcast",
+        event: "roomSync",
+        payload: { locked: roomLocked, allowGuestShare, allowGuestBoard, strokes: [], poll: activePoll }
+      });
+    }
+
+    function toggleGuestSharePermission() {
+      if (!isHost) return;
+      allowGuestShare = !allowGuestShare;
+      document.getElementById("guestSharePermBtn").textContent =
+        allowGuestShare ? "Guest Share: Allowed" : "Guest Share: Blocked";
+      channel?.send({ type: "broadcast", event: "permissionsUpdate", payload: { allowGuestShare, allowGuestBoard } });
+    }
+
+    function toggleGuestBoardPermission() {
+      if (!isHost) return;
+      allowGuestBoard = !allowGuestBoard;
+      document.getElementById("guestBoardPermBtn").textContent =
+        allowGuestBoard ? "Guest Board: Allowed" : "Guest Board: Blocked";
+      channel?.send({ type: "broadcast", event: "permissionsUpdate", payload: { allowGuestShare, allowGuestBoard } });
+    }
+
+    function lowerAllHands() {
+      if (!isHost) return;
+      Object.keys(raisedHandsMap).forEach((k) => delete raisedHandsMap[k]);
+      renderHandsQueue();
+      document.querySelectorAll("[data-peer-tile] [id^='label-'], #localLabel").forEach((el) => {
+        el.textContent = el.textContent.replace(" ✋", "");
+      });
+      if (handRaised) { handRaised = false; document.getElementById("handBtn").textContent = "Raise Hand"; }
+      channel?.send({ type: "broadcast", event: "lowerAllHands", payload: {} });
+    }
+
+    function kickGuest(peerId) {
+      if (!isHost) return;
+      channel?.send({ type: "broadcast", event: "kickGuest", payload: { targetPeerId: peerId } });
+      if (calls[peerId]) { calls[peerId].close(); delete calls[peerId]; }
+      delete raisedHandsMap[peerId];
+      renderHandsQueue();
+      removeVideo(peerId);
+      updateCount();
+    }
+
+    function setFeaturedScreen(sharerId) { activeScreenSharer = sharerId; renderFeaturedStage(); }
+    function toggleSpotlight(targetId) { spotlightTarget = spotlightTarget === targetId ? null : targetId; renderFeaturedStage(); }
+    function clearSpotlight() { spotlightTarget = null; renderFeaturedStage(); }
+
+    function renderFeaturedStage() {
+      const stage = document.getElementById("featuredStage");
+      const container = document.getElementById("featuredContainer");
+      const label = document.getElementById("featuredLabel");
+      const unpinBtn = document.getElementById("clearPinBtn");
+      container.innerHTML = "";
+      const activeId = activeScreenSharer || spotlightTarget;
+      if (!activeId) { stage.classList.add("hidden"); unpinBtn.classList.add("hidden"); return; }
+      stage.classList.remove("hidden");
+      if (activeScreenSharer) {
+        label.textContent = "Sharing Screen: " + (activeScreenSharer === "local" ? myName : (peerNames[activeScreenSharer] || "Participant"));
+        unpinBtn.classList.add("hidden");
+      } else {
+        label.textContent = "Pinned: " + (spotlightTarget === "local" ? myName : (peerNames[spotlightTarget] || "Participant"));
+        unpinBtn.classList.remove("hidden");
+      }
+      const sourceVid = activeId === "local" ? document.getElementById("localVideo") : document.getElementById("vid-" + activeId);
+      if (sourceVid && sourceVid.srcObject) {
+        const previewVid = document.createElement("video");
+        previewVid.srcObject = sourceVid.srcObject;
+        previewVid.autoplay = true;
+        previewVid.playsInline = true;
+        previewVid.muted = true;
+        previewVid.className = "w-full h-full object-contain transition-transform duration-200";
+        if (activeId === "local" && ZOOM_LEVELS[zoomIndex] > 1) {
+          previewVid.style.transform = `scale(${ZOOM_LEVELS[zoomIndex]})`;
+        }
+        container.appendChild(previewVid);
+      }
+    }
+
+    function startAudioMonitor(id, stream, isLocal) {
+      stopAudioMonitor(id);
+      if (!stream?.getAudioTracks().length) return;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      try {
+        const audioCtx = new AudioCtx();
+        const source = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+        const interval = setInterval(() => {
+          if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+          if (!stream.getAudioTracks().some((t) => t.enabled)) { setSpeakingUI(id, false); return; }
+          analyser.getByteFrequencyData(dataArray);
+          const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
+          setSpeakingUI(id, avg > (isLocal ? 18 : 14));
+        }, 160);
+        audioMonitors[id] = { audioCtx, interval };
+      } catch (_) {}
+    }
+
+    function stopAudioMonitor(id) {
+      if (audioMonitors[id]) { clearInterval(audioMonitors[id].interval); audioMonitors[id].audioCtx?.close().catch(() => {}); delete audioMonitors[id]; }
+      setSpeakingUI(id, false);
+    }
+
+    function setSpeakingUI(id, isSpeaking) {
+      const tile = document.getElementById(id === "local" ? "tile-local" : "tile-" + id);
+      const badge = document.getElementById(id === "local" ? "speaking-local" : "speaking-" + id);
+      if (tile) tile.classList.toggle("speaking-ring", isSpeaking);
+      if (badge) badge.classList.toggle("hidden", !isSpeaking);
+    }
+
+    function initWhiteboard() {
+      canvas = document.getElementById("boardCanvas");
+      ctx = canvas.getContext("2d");
+      resizeCanvas();
+      window.addEventListener("resize", resizeCanvas);
+      canvas.addEventListener("pointerdown", startDraw);
+      canvas.addEventListener("pointermove", moveDraw);
+      window.addEventListener("pointerup", endDraw);
+    }
+
+    function resizeCanvas() {
+      if (!canvas || !ctx) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      const tempCanvas = document.createElement("canvas");
+      tempCanvas.width = canvas.width;
+      tempCanvas.height = canvas.height;
+      tempCanvas.getContext("2d").drawImage(canvas, 0, 0);
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(tempCanvas, 0, 0, canvas.width, canvas.height);
+    }
+
+    function toggleBoardView() {
+      boardVisible = !boardVisible;
+      const grid = document.getElementById("videoGrid");
+      const board = document.getElementById("whiteboardArea");
+      const slides = document.getElementById("slidesStageArea");
+      const btn = document.getElementById("boardToggleBtn");
+      slides.classList.add("hidden");
+      slides.classList.remove("flex");
+      if (boardVisible) {
+        grid.classList.add("hidden");
+        board.classList.remove("hidden");
+        board.classList.add("flex");
+        btn.textContent = "Back to Videos";
+        setTimeout(() => { resizeCanvas(); strokeHistory.forEach((s) => drawSegmentFromNorm(s)); }, 50);
+      } else {
+        board.classList.add("hidden");
+        board.classList.remove("flex");
+        grid.classList.remove("hidden");
+        btn.textContent = "Open Whiteboard";
+      }
+    }
+
+    function setTool(nextTool) {
+      tool = nextTool;
+      document.getElementById("penBtn").className = tool === "pen" ? "rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold" : "rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs";
+      document.getElementById("eraserBtn").className = tool === "eraser" ? "rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold" : "rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs";
+    }
+
+    function getNormCoords(e) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
+    }
+
+    function startDraw(e) {
+      if (!isHost && !allowGuestBoard) return;
+      drawing = true;
+      const pt = getNormCoords(e);
+      lastNormX = pt.x; lastNormY = pt.y;
+      moveDraw(e);
+    }
+
+    function moveDraw(e) {
+      if (!drawing || (!isHost && !allowGuestBoard)) return;
+      const pt = getNormCoords(e);
+      const strokeData = {
+        x0: lastNormX, y0: lastNormY, x1: pt.x, y1: pt.y,
+        color: tool === "eraser" ? "#ffffff" : document.getElementById("colorPicker").value,
+        size: Number(document.getElementById("sizePicker").value) * (tool === "eraser" ? 3 : 1)
+      };
+      strokeHistory.push(strokeData);
+      drawSegmentFromNorm(strokeData);
+      channel?.send({ type: "broadcast", event: "draw", payload: strokeData });
+      lastNormX = pt.x; lastNormY = pt.y;
+    }
+
+    function endDraw() { drawing = false; lastNormX = null; lastNormY = null; }
+
+    function drawSegmentFromNorm(d) {
+      if (!ctx || !canvas) return;
+      ctx.save();
+      ctx.strokeStyle = d.color;
+      ctx.lineWidth = d.size;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(d.x0 * canvas.width, d.y0 * canvas.height);
+      ctx.lineTo(d.x1 * canvas.width, d.y1 * canvas.height);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function downloadBoardImage() {
+      if (!canvas) return;
+      const link = document.createElement("a");
+      link.download = `${currentRoomCode || "classroom"}-whiteboard.png`;
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+    }
+
+    function clearBoard(broadcastIt) {
+      if (broadcastIt && !isHost) return;
+      if (!ctx || !canvas) return;
+      strokeHistory.length = 0;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (broadcastIt) channel?.send({ type: "broadcast", event: "clearBoard", payload: {} });
+    }
+
+    function updateCount() {
+      document.getElementById("countBadge").textContent = (document.querySelectorAll("[data-peer-tile]").length + 1) + " / 6";
+    }
+
+    function addOrUpdateVideo(peerId, stream, labelName) {
+      let tile = document.getElementById("tile-" + peerId);
+      if (!tile) {
+        tile = document.createElement("div");
+        tile.id = "tile-" + peerId;
+        tile.setAttribute("data-peer-tile", peerId);
+        tile.className = "relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden min-h-[190px] transition-all";
+        const vid = document.createElement("video");
+        vid.id = "vid-" + peerId; vid.autoplay = true; vid.playsInline = true; vid.muted = false; vid.volume = 1.0;
+        vid.className = "w-full h-full object-cover";
+        const topRight = document.createElement("div");
+        topRight.className = "absolute top-2 right-2 flex items-center gap-1.5";
+        const speakBadge = document.createElement("span");
+        speakBadge.id = "speaking-" + peerId; speakBadge.textContent = "Speaking";
+        speakBadge.className = "hidden rounded bg-emerald-500 text-slate-950 font-bold px-2 py-0.5 text-[10px]";
+        const pinBtn = document.createElement("button");
+        pinBtn.type = "button"; pinBtn.textContent = "Pin"; pinBtn.onclick = () => toggleSpotlight(peerId);
+        pinBtn.className = "rounded bg-black/65 hover:bg-black/85 px-2 py-0.5 text-[10px] text-slate-200";
+        topRight.appendChild(speakBadge);
+        topRight.appendChild(pinBtn);
+        if (isHost) {
+          const kickBtn = document.createElement("button");
+          kickBtn.type = "button"; kickBtn.textContent = "Remove"; kickBtn.onclick = () => kickGuest(peerId);
+          kickBtn.className = "rounded bg-rose-600/85 hover:bg-rose-600 px-2 py-0.5 text-[10px] text-white";
+          topRight.appendChild(kickBtn);
+        }
+        const badge = document.createElement("div");
+        badge.id = "label-" + peerId;
+        badge.className = "absolute bottom-2 left-2 bg-black/75 px-2.5 py-1 rounded text-xs";
+        tile.appendChild(vid); tile.appendChild(topRight); tile.appendChild(badge);
+        document.getElementById("videoGrid").appendChild(tile);
+      }
+      const vidEl = document.getElementById("vid-" + peerId);
+      vidEl.srcObject = stream; vidEl.muted = false; vidEl.volume = 1.0;
+      const audioTracks = stream.getAudioTracks();
+      audioTracks.forEach((t) => { t.enabled = true; });
+      vidEl.play().catch(() => {});
+      startAudioMonitor(peerId, stream, false);
+      document.getElementById("label-" + peerId).textContent = labelName + (audioTracks.length > 0 ? " 🔊" : " (no mic)");
+      updateCount();
+      if (spotlightTarget === peerId || activeScreenSharer === peerId) renderFeaturedStage();
+    }
+
+    function unmuteIncomingAudio() {
+      document.querySelectorAll("[data-peer-tile] video").forEach((vidEl) => {
+        vidEl.muted = false; vidEl.volume = 1.0;
+        vidEl.srcObject?.getAudioTracks().forEach((t) => { t.enabled = true; });
+        vidEl.play().catch(() => {});
+      });
+      document.getElementById("unmuteAudioBtn").textContent = "Audio Unmuted ✓";
+    }
+
+    function removeVideo(peerId) {
+      stopAudioMonitor(peerId);
+      document.getElementById("tile-" + peerId)?.remove();
+      updateCount();
+    }
+
+    function toggleMic() {
+      const track = localStream?.getAudioTracks()[0];
+      if (!track) return;
+      track.enabled = !track.enabled;
+      document.getElementById("micBtn").textContent = track.enabled ? "Mic: On" : "Mic: Muted";
+      if (track.enabled) document.getElementById("guestNotice").classList.add("hidden");
+    }
+
+    function toggleCam() {
+      const track = localStream?.getVideoTracks()[0];
+      if (!track) return;
+      track.enabled = !track.enabled;
+      document.getElementById("camBtn").textContent = track.enabled ? "Camera: On" : "Camera: Off";
+    }
+
+    async function flipCamera() {
+      const nextFacing = currentFacingMode === "user" ? "environment" : "user";
+      try {
+        const newCamStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: nextFacing } }, audio: false });
+        const newVideoTrack = newCamStream.getVideoTracks()[0];
+        if (!newVideoTrack) return;
+        const oldVideoTrack = localStream?.getVideoTracks()[0];
+        if (oldVideoTrack) { localStream.removeTrack(oldVideoTrack); oldVideoTrack.stop(); }
+        localStream.addTrack(newVideoTrack);
+        Object.values(calls).forEach((call) => {
+          const sender = call.peerConnection?.getSenders().find((s) => s.track?.kind === "video");
+          if (sender) sender.replaceTrack(newVideoTrack);
+        });
+        if (!isSharing) {
+          const localVid = document.getElementById("localVideo");
+          localVid.srcObject = localStream; localVid.play().catch(() => {});
+        }
+        currentFacingMode = nextFacing;
+        zoomIndex = 0;
+        applyZoomToLocal();
+        document.getElementById("flipCamBtn").textContent = currentFacingMode === "environment" ? "Front Camera" : "Rear Camera";
+      } catch (err) { setPeerDebug("Couldn't switch camera: " + (err.message || err.name)); }
+    }
+
+    async function cycleZoom() {
+      zoomIndex = (zoomIndex + 1) % ZOOM_LEVELS.length;
+      await applyZoomToLocal();
+    }
+
+    async function applyZoomToLocal() {
+      const zoomVal = ZOOM_LEVELS[zoomIndex];
+      const zoomBtn = document.getElementById("zoomBtn");
+      if (zoomBtn) zoomBtn.textContent = `Zoom: ${zoomVal}x`;
+      const localVid = document.getElementById("localVideo");
+      if (localVid) localVid.style.transform = zoomVal > 1 ? `scale(${zoomVal})` : "";
+      if (spotlightTarget === "local" || activeScreenSharer === "local") renderFeaturedStage();
+      const videoTrack = localStream?.getVideoTracks()[0];
+      if (videoTrack && typeof videoTrack.getCapabilities === "function") {
+        try {
+          const caps = videoTrack.getCapabilities();
+          if (caps.zoom) {
+            const clamped = Math.min(caps.zoom.max, Math.max(caps.zoom.min, zoomVal));
+            await videoTrack.applyConstraints({ advanced: [{ zoom: clamped }] });
+          }
+        } catch (_) {}
+      }
+    }
+
+    async function toggleShare() {
+      if (!isHost && !allowGuestShare && !isSharing) { alert("The Host has disabled guest screen sharing."); return; }
+      if (!isSharing) {
+        try {
+          try { screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }); }
+          catch (_) { screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true }); }
+          const screenTrack = screenStream.getVideoTracks()[0];
+          const shareAudioTrack = screenStream.getAudioTracks()[0];
+          Object.values(calls).forEach((call) => {
+            const pc = call.peerConnection; if (!pc) return;
+            const vs = pc.getSenders().find((s) => s.track?.kind === "video");
+            if (vs && screenTrack) vs.replaceTrack(screenTrack);
+            if (shareAudioTrack) {
+              const as = pc.getSenders().find((s) => s.track?.kind === "audio");
+              if (as) as.replaceTrack(shareAudioTrack);
+            }
+          });
+          document.getElementById("localVideo").srcObject = screenStream;
+          document.getElementById("shareBtn").textContent = "Stop Share";
+          isSharing = true; setFeaturedScreen("local");
+          channel?.send({ type: "broadcast", event: "screenShareState", payload: { sharing: true, peerId: myPeerId, name: myName } });
+          screenTrack.onended = () => stopShare();
+        } catch (_) {}
+      } else { stopShare(); }
+    }
+
+    function stopShare() {
+      const camTrack = localStream?.getVideoTracks()[0];
+      const micTrack = localStream?.getAudioTracks()[0];
+      if (screenStream) { screenStream.getTracks().forEach((t) => t.stop()); screenStream = null; }
+      Object.values(calls).forEach((call) => {
+        const pc = call.peerConnection; if (!pc) return;
+        const vs = pc.getSenders().find((s) => s.track?.kind === "video");
+        if (vs) vs.replaceTrack(camTrack || null);
+        const as = pc.getSenders().find((s) => s.track?.kind === "audio");
+        if (as && micTrack) as.replaceTrack(micTrack);
+      });
+      document.getElementById("localVideo").srcObject = localStream;
+      document.getElementById("shareBtn").textContent = "Share Screen";
+      isSharing = false;
+      if (activeScreenSharer === "local") setFeaturedScreen(null);
+      channel?.send({ type: "broadcast", event: "screenShareState", payload: { sharing: false, peerId: myPeerId, name: myName } });
+    }
+
+    function toggleHand() {
+      handRaised = !handRaised;
+      document.getElementById("handBtn").textContent = handRaised ? "Lower Hand" : "Raise Hand";
+      setHandBadge("local", handRaised, myName);
+      channel?.send({ type: "broadcast", event: "hand", payload: { peerId: myPeerId, raised: handRaised, name: myName } });
+    }
+
+    function setHandBadge(who, raised, senderName) {
+      const key = who === "local" ? (myPeerId || "local") : who;
+      const personLabel = who === "local" ? myName : (senderName || peerNames[who] || "Guest");
+      if (raised) raisedHandsMap[key] = personLabel; else delete raisedHandsMap[key];
+      renderHandsQueue();
+      const el = who === "local" ? document.getElementById("localLabel") : document.getElementById("label-" + who);
+      if (el) el.textContent = el.textContent.replace(" ✋", "") + (raised ? " ✋" : "");
+    }
+
+    function renderHandsQueue() {
+      const box = document.getElementById("handsQueueBox");
+      const list = document.getElementById("handsQueueList");
+      const entries = Object.entries(raisedHandsMap);
+      if (entries.length === 0) { box.classList.add("hidden"); list.innerHTML = ""; return; }
+      box.classList.remove("hidden"); list.innerHTML = "";
+      entries.forEach(([id, label]) => {
+        const chip = document.createElement("button");
+        chip.type = "button"; chip.textContent = `✋ ${label}`;
+        chip.className = "rounded-full bg-amber-500/20 border border-amber-400/40 px-2.5 py-0.5 text-[11px] text-amber-100 hover:bg-amber-500/30";
+        chip.onclick = () => toggleSpotlight(id === myPeerId || id === "local" ? "local" : id);
+        list.appendChild(chip);
+      });
+    }
+
+    function sendChat(e) {
+      e.preventDefault();
+      const input = document.getElementById("chatInput");
+      const text = input.value.trim();
+      if (!text) return;
+      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const msgId = "msg-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+      appendChat(myName, text, time, msgId);
+      channel?.send({ type: "broadcast", event: "chat", payload: { sender: myName, text, time, msgId } });
+      input.value = "";
+    }
+
+    function appendChat(sender, text, time, msgId) {
+      const box = document.getElementById("chatBox");
+      const id = msgId || ("msg-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6));
+      const item = document.createElement("div");
+      item.id = id;
+      item.className = "bg-slate-800 rounded-lg p-2 space-y-1.5";
+      const header = document.createElement("div");
+      header.className = "flex justify-between text-[11px] text-slate-400";
+      header.innerHTML = `<span class="text-emerald-400 font-semibold">${sender}</span><span>${time}</span>`;
+      const body = document.createElement("p");
+      body.className = "text-slate-200 break-words whitespace-pre-wrap";
+      body.textContent = text;
+      const reactRow = document.createElement("div");
+      reactRow.className = "flex items-center gap-1 pt-0.5 flex-wrap";
+      ["👍", "❤️", "😂"].forEach((emoji) => {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.setAttribute("data-react-emoji", emoji);
+        pill.setAttribute("data-react-count", "0");
+        pill.textContent = emoji;
+        pill.className = "rounded-full bg-slate-900/80 hover:bg-slate-700 border border-slate-700/70 px-1.5 py-0.5 text-[11px] text-slate-300";
+        pill.onclick = () => reactToMessage(id, emoji);
+        reactRow.appendChild(pill);
+      });
+      item.appendChild(header); item.appendChild(body); item.appendChild(reactRow);
+      box.appendChild(item);
+      box.scrollTop = box.scrollHeight;
+      chatHistoryLog.push({ sender, text, time });
+      persistSessionHistory();
+    }
+
+    function reactToMessage(msgId, emoji) {
+      const reactorId = myPeerId || "local";
+      applyReactionToMessage(msgId, emoji, reactorId, true);
+      channel?.send({ type: "broadcast", event: "chatReaction", payload: { msgId, emoji, reactorId } });
+    }
+
+    function applyReactionToMessage(msgId, emoji, reactorId, isLocalClick) {
+      const msgEl = document.getElementById(msgId);
+      if (!msgEl) return;
+      const pill = msgEl.querySelector(`[data-react-emoji="${emoji}"]`);
+      if (!pill) return;
+      let count = Number(pill.getAttribute("data-react-count") || "0") + 1;
+      pill.setAttribute("data-react-count", String(count));
+      pill.textContent = `${emoji} ${count}`;
+      if (isLocalClick) pill.classList.add("border-emerald-500/60", "text-emerald-200");
+    }
+
+    function showToast(message, tone = "emerald") {
+      const container = document.getElementById("toastContainer");
+      if (!container) return;
+      const colors = {
+        emerald: "border-emerald-500/50 bg-slate-900/95 text-emerald-200",
+        amber: "border-amber-500/50 bg-slate-900/95 text-amber-200",
+        indigo: "border-indigo-500/50 bg-slate-900/95 text-indigo-200",
+        rose: "border-rose-500/50 bg-slate-900/95 text-rose-200"
+      };
+      const el = document.createElement("div");
+      el.className = `pointer-events-auto rounded-xl border px-3.5 py-2 text-xs shadow-xl transition-all duration-300 ${colors[tone] || colors.emerald}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 300); }, 3200);
+    }
+
+    function getVideoConstraintsForMode() {
+      if (dataMode === "audio_only") return false;
+      if (dataMode === "hd") {
+        return { facingMode: { ideal: currentFacingMode }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+      }
+      return { facingMode: { ideal: currentFacingMode }, width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 18 } };
+    }
+
+    async function cycleDataMode() {
+      const order = ["data_saver", "audio_only", "hd"];
+      dataMode = order[(order.indexOf(dataMode) + 1) % order.length];
+      await applyDataMode();
+    }
+
+    async function applyDataMode() {
+      const btn = document.getElementById("dataModeBtn");
+      const camBtn = document.getElementById("camBtn");
+      const videoTrack = localStream?.getVideoTracks()[0];
+
+      if (dataMode === "audio_only") {
+        if (btn) {
+          btn.textContent = "Mode: Audio Only";
+          btn.className = "rounded-lg bg-amber-600/85 hover:bg-amber-500 border border-amber-400/50 px-3.5 py-2 text-xs sm:text-sm font-medium";
+        }
+        if (videoTrack) videoTrack.enabled = false;
+        if (camBtn) camBtn.textContent = "Camera: Off";
+        document.querySelectorAll("[data-peer-tile] video").forEach((v) => { v.classList.add("opacity-0"); });
+        showToast("Audio Only active: voice & classroom tools stay clear, video paused.", "amber");
+      } else if (dataMode === "data_saver") {
+        if (btn) {
+          btn.textContent = "Mode: Data Saver";
+          btn.className = "rounded-lg bg-emerald-700/80 hover:bg-emerald-600 border border-emerald-500/40 px-3.5 py-2 text-xs sm:text-sm font-medium";
+        }
+        document.querySelectorAll("[data-peer-tile] video").forEach((v) => { v.classList.remove("opacity-0"); });
+        if (videoTrack) {
+          videoTrack.enabled = true;
+          try { await videoTrack.applyConstraints({ width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 18 } }); } catch (_) {}
+        }
+        if (camBtn) camBtn.textContent = "Camera: On";
+        showToast("Data Saver active: clear voice with lightweight video.", "emerald");
+      } else {
+        if (btn) {
+          btn.textContent = "Mode: HD Video";
+          btn.className = "rounded-lg bg-indigo-600 hover:bg-indigo-500 border border-indigo-400/50 px-3.5 py-2 text-xs sm:text-sm font-medium";
+        }
+        document.querySelectorAll("[data-peer-tile] video").forEach((v) => { v.classList.remove("opacity-0"); });
+        if (videoTrack) {
+          videoTrack.enabled = true;
+          try { await videoTrack.applyConstraints({ width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }); } catch (_) {}
+        }
+        if (camBtn) camBtn.textContent = "Camera: On";
+        showToast("HD Video active.", "indigo");
+      }
+    }
+
+    function recordAttendanceJoin(id, name, role) {
+      if (!id) return;
+      const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      if (!attendanceMap[id]) {
+        attendanceMap[id] = { id, name: name || "Guest", role: role || "guest", joinedAt: nowStr, leftAt: "—", status: "Present" };
+      } else {
+        attendanceMap[id].leftAt = "—";
+      }
+      if (sbClient && currentRoomCode) {
+        sbClient.rpc("log_attendance_rpc", {
+          p_room_code: currentRoomCode,
+          p_subject: currentSubject,
+          p_participant_name: name || "Guest",
+          p_role: role || "guest",
+          p_status: "Present"
+        }).then(() => {}).catch(() => {});
+      }
+      renderAttendanceTable();
+    }
+
+    function recordAttendanceLeave(id) {
+      if (attendanceMap[id]) {
+        attendanceMap[id].leftAt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        renderAttendanceTable();
+      }
+    }
+
+    function openAttendanceModal() {
+      if (!isHost) return;
+      document.getElementById("attendanceModal").classList.remove("hidden");
+      renderAttendanceTable();
+    }
+
+    function closeAttendanceModal() {
+      document.getElementById("attendanceModal").classList.add("hidden");
+    }
+
+    function cycleAttendanceStatus(id) {
+      if (!isHost || !attendanceMap[id]) return;
+      const order = ["Present", "Late", "Excused", "Absent"];
+      const curr = attendanceMap[id].status;
+      attendanceMap[id].status = order[(order.indexOf(curr) + 1) % order.length];
+      renderAttendanceTable();
+      channel?.send({
+        type: "broadcast",
+        event: "attendanceSync",
+        payload: { map: attendanceMap }
+      });
+    }
+
+    function renderAttendanceTable() {
+      const tbody = document.getElementById("attendanceTableBody");
+      const summary = document.getElementById("attendanceSummary");
+      if (!tbody) return;
+      const rows = Object.values(attendanceMap);
+      const presentCount = rows.filter((r) => r.status === "Present").length;
+      const lateCount = rows.filter((r) => r.status === "Late").length;
+      if (summary) summary.innerHTML = `<span>Total: <strong>${rows.length}</strong></span><span>Present: <strong class="text-emerald-300">${presentCount}</strong></span><span>Late: <strong class="text-amber-300">${lateCount}</strong></span>`;
+      if (rows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-slate-400">No attendance entries yet.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map((r) => {
+        const badgeColor = r.status === "Present" ? "text-emerald-300 bg-emerald-500/15"
+          : (r.status === "Late" ? "text-amber-300 bg-amber-500/15"
+          : (r.status === "Absent" ? "text-rose-300 bg-rose-500/15" : "text-indigo-300 bg-indigo-500/15"));
+        return `
+          <tr>
+            <td class="py-2 pr-3 font-medium text-white">${r.name}</td>
+            <td class="py-2 pr-3 uppercase text-[10px] text-slate-400">${r.role}</td>
+            <td class="py-2 pr-3 font-mono">${r.joinedAt}</td>
+            <td class="py-2 pr-3 font-mono">${r.leftAt}</td>
+            <td class="py-2 pr-3"><span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${badgeColor}">${r.status}</span></td>
+            <td class="py-2">
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="cycleAttendanceStatus('${r.id}')" class="rounded bg-slate-800 hover:bg-slate-700 px-2 py-0.5 text-[10px]">
+                  Toggle
+                </button>
+                ${userRole === "admin" ? `
+                <button type="button" onclick="deleteAttendanceEntry('${r.id}')" class="rounded bg-rose-600/80 hover:bg-rose-600 px-2 py-0.5 text-[10px] text-white">
+                  Delete
+                </button>` : ""}
+              </div>
+            </td>
+          </tr>`;
+      }).join("");
+      updateStudentAttendanceBar();
+    }
+
+    function deleteAttendanceEntry(id) {
+      if (userRole !== "admin" || !attendanceMap[id]) return;
+      const entryName = attendanceMap[id].name || "this entry";
+      if (!confirm(`Delete attendance record for ${entryName}?`)) return;
+      delete attendanceMap[id];
+      if (sbClient && currentRoomCode) {
+        sbClient.rpc("delete_attendance_rpc", {
+          p_room_code: currentRoomCode,
+          p_passcode: sessionPasscode,
+          p_participant_name: entryName
+        }).then(() => {}).catch(() => {});
+      }
+      renderAttendanceTable();
+      channel?.send({
+        type: "broadcast",
+        event: "attendanceSync",
+        payload: { map: attendanceMap }
+      });
+      showToast(`Deleted attendance record for ${entryName}.`, "rose");
+    }
+
+    function updateStudentAttendanceBar() {
+      const bar = document.getElementById("studentAttendanceBar");
+      if (!bar || isHost) return;
+      const myKey = (myPeerId && attendanceMap[myPeerId]) ? myPeerId : "local";
+      const myRecord = attendanceMap[myKey] || Object.values(attendanceMap).find((r) => r.name === myName);
+      const badge = document.getElementById("myAttendanceStatusBadge");
+      const joinedEl = document.getElementById("myAttendanceJoinedText");
+      const countsEl = document.getElementById("myAttendanceCountsText");
+
+      if (!myRecord) {
+        if (badge) {
+          badge.textContent = "Removed";
+          badge.className = "rounded-full px-2 py-0.5 font-semibold bg-slate-800 text-slate-400";
+        }
+        if (joinedEl) joinedEl.textContent = "Joined: —";
+        if (countsEl) countsEl.textContent = "No active attendance record";
+        return;
+      }
+
+      const status = myRecord.status || "Present";
+      if (badge) {
+        const badgeColor = status === "Present" ? "bg-emerald-500/15 text-emerald-300"
+          : (status === "Late" ? "bg-amber-500/15 text-amber-300"
+          : (status === "Absent" ? "bg-rose-500/15 text-rose-300" : "bg-indigo-500/15 text-indigo-300"));
+        badge.textContent = status;
+        badge.className = `rounded-full px-2 py-0.5 font-semibold ${badgeColor}`;
+      }
+      if (joinedEl) joinedEl.textContent = `Joined: ${myRecord.joinedAt || "—"}`;
+      if (countsEl) {
+        countsEl.textContent = `Present: ${status === "Present" ? 1 : 0} • Late: ${status === "Late" ? 1 : 0} • Excused: ${status === "Excused" ? 1 : 0} • Absent: ${status === "Absent" ? 1 : 0}`;
+      }
+    }
+
+    function exportAttendanceCSV() {
+      const rows = Object.values(attendanceMap);
+      const header = ["Name", "Role", "Joined", "Left", "Status"];
+      const lines = [header.join(",")].concat(
+        rows.map((r) => [r.name, r.role, r.joinedAt, r.leftAt, r.status].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+      );
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `${currentRoomCode || "classroom"}-attendance.csv`;
+      link.click();
+      showToast("Attendance exported as CSV.", "emerald");
+    }
+
+    function toggleWaitingRoom() {
+      if (!isHost) return;
+      waitingRoomEnabled = !waitingRoomEnabled;
+      document.getElementById("waitingRoomToggleBtn").textContent = waitingRoomEnabled ? "Waiting Room: On" : "Waiting Room: Off";
+      channel?.send({ type: "broadcast", event: "waitingRoomState", payload: { enabled: waitingRoomEnabled } });
+      showToast(waitingRoomEnabled ? "Waiting Room enabled." : "Waiting Room disabled.", "amber");
+    }
+
+    function renderWaitingQueue() {
+      const bar = document.getElementById("waitingQueueBar");
+      const list = document.getElementById("waitingQueueList");
+      const items = Object.values(waitingQueue);
+      if (!bar || !list) return;
+      if (items.length === 0) { bar.classList.add("hidden"); bar.classList.remove("flex"); list.innerHTML = ""; return; }
+      bar.classList.remove("hidden"); bar.classList.add("flex");
+      list.innerHTML = items.map((p) => `
+        <div class="flex items-center gap-1.5 rounded-full bg-slate-900 border border-amber-500/40 px-2.5 py-1 text-[11px]">
+          <span>${p.name} (${p.knockedAt})</span>
+          <button type="button" onclick="decideWaitingGuest('${p.id}', true)" class="rounded bg-emerald-600 hover:bg-emerald-500 px-2 py-0.5 text-[10px] font-semibold">Admit</button>
+          <button type="button" onclick="decideWaitingGuest('${p.id}', false)" class="rounded bg-rose-600 hover:bg-rose-500 px-2 py-0.5 text-[10px] font-semibold">Deny</button>
+        </div>`).join("");
+    }
+
+    function decideWaitingGuest(targetPeerId, admitted) {
+      if (!isHost) return;
+      delete waitingQueue[targetPeerId];
+      renderWaitingQueue();
+      channel?.send({ type: "broadcast", event: "waitingRoomDecision", payload: { targetPeerId, admitted } });
+    }
+
+    function openAssignmentsModal() {
+      document.getElementById("assignmentsModal").classList.remove("hidden");
+      renderAssignmentsList();
+    }
+
+    function closeAssignmentsModal() {
+      document.getElementById("assignmentsModal").classList.add("hidden");
+    }
+
+    function loadAssignments() {
+      try {
+        const cached = localStorage.getItem(`assign_${currentRoomCode}`);
+        if (cached) assignmentsList = JSON.parse(cached);
+      } catch (_) {}
+      renderAssignmentsList();
+    }
+
+    function persistAssignments() {
+      localStorage.setItem(`assign_${currentRoomCode}`, JSON.stringify(assignmentsList));
+      channel?.send({ type: "broadcast", event: "assignmentsSync", payload: { items: assignmentsList } });
+    }
+
+    function createAssignment() {
+      if (!isHost) return;
+      const title = document.getElementById("assignTitleInput").value.trim();
+      const description = document.getElementById("assignDescInput").value.trim();
+      const due_date = document.getElementById("assignDueInput").value || "No due date";
+      if (!title) { showToast("Enter an assignment title.", "rose"); return; }
+      const item = { id: String(Date.now()), title, description, due_date, created_by: myName, submissions: [] };
+      assignmentsList.unshift(item);
+      document.getElementById("assignTitleInput").value = "";
+      document.getElementById("assignDescInput").value = "";
+      persistAssignments();
+      renderAssignmentsList();
+      showToast("Assignment posted to classroom.", "emerald");
+    }
+
+    function submitAssignmentResponse(assignId) {
+      const input = document.getElementById(`sub-input-${assignId}`);
+      const text = input?.value.trim();
+      if (!text) return;
+      const a = assignmentsList.find((x) => x.id === assignId);
+      if (!a) return;
+      a.submissions = a.submissions || [];
+      a.submissions.push({ student: myName, answer: text, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
+      persistAssignments();
+      renderAssignmentsList();
+      showToast("Assignment submitted!", "emerald");
+    }
+
+    function renderAssignmentsList() {
+      const el = document.getElementById("assignmentsList");
+      if (!el) return;
+      if (assignmentsList.length === 0) {
+        el.innerHTML = `<p class="text-slate-400">No assignments posted yet.</p>`;
+        return;
+      }
+      el.innerHTML = assignmentsList.map((a) => `
+        <div class="rounded-xl bg-slate-800/80 border border-slate-700 p-4 space-y-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <h4 class="font-bold text-white">${a.title}</h4>
+            <span class="text-[11px] text-amber-300">Due: ${a.due_date}</span>
+          </div>
+          <p class="text-slate-300 text-xs">${a.description || "Follow the teacher's instructions."}</p>
+          <div class="flex gap-2 pt-1">
+            <input id="sub-input-${a.id}" type="text" placeholder="Type your response or paste link..."
+              class="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
+            <button type="button" onclick="submitAssignmentResponse('${a.id}')"
+              class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-semibold">
+              Submit
+            </button>
+          </div>
+          ${(a.submissions && a.submissions.length > 0 && isHost) ? `
+            <div class="pt-2 border-t border-slate-700/70 space-y-1">
+              <p class="text-[11px] font-semibold text-emerald-300">Submissions (${a.submissions.length})</p>
+              ${a.submissions.map((s) => `<p class="text-[11px] text-slate-300"><strong>${s.student}</strong> (${s.time}): ${s.answer}</p>`).join("")}
+            </div>` : ""}
+        </div>`).join("");
+    }
+
+    function loadSessionHistory() {
+      try {
+        const c = localStorage.getItem(`chatlog_${currentRoomCode}`);
+        if (c) chatHistoryLog = JSON.parse(c);
+        const s = localStorage.getItem(`snaps_${currentRoomCode}`);
+        if (s) boardSnapshots = JSON.parse(s);
+      } catch (_) {}
+    }
+
+    function persistSessionHistory() {
+      if (!currentRoomCode) return;
+      try {
+        localStorage.setItem(`chatlog_${currentRoomCode}`, JSON.stringify(chatHistoryLog.slice(-300)));
+        localStorage.setItem(`snaps_${currentRoomCode}`, JSON.stringify(boardSnapshots.slice(0, 10)));
+      } catch (_) {}
+    }
+
+    function saveBoardSnapshot() {
+      if (!canvas) return;
+      const snap = {
+        id: String(Date.now()),
+        label: `Snapshot ${boardSnapshots.length + 1}`,
+        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        dataUrl: canvas.toDataURL("image/png")
+      };
+      boardSnapshots.unshift(snap);
+      persistSessionHistory();
+      channel?.send({ type: "broadcast", event: "boardSnapshotSync", payload: { snapshot: snap, by: myName } });
+      showToast("Whiteboard snapshot saved to Session History.", "indigo");
+    }
+
+    function openHistoryModal() {
+      document.getElementById("historyModal").classList.remove("hidden");
+      const snapsGrid = document.getElementById("snapshotsGrid");
+      const chatEl = document.getElementById("historyChatBox");
+      if (snapsGrid) {
+        snapsGrid.innerHTML = boardSnapshots.length === 0
+          ? `<p class="col-span-2 text-slate-400">No whiteboard snapshots saved yet.</p>`
+          : boardSnapshots.map((s) => `
+            <div class="rounded-xl bg-slate-800/80 border border-slate-700 overflow-hidden">
+              <img src="${s.dataUrl}" alt="${s.label}" class="w-full h-32 object-cover bg-white" />
+              <div class="px-3 py-1.5 flex items-center justify-between text-[11px]">
+                <span class="font-semibold text-white">${s.label}</span>
+                <span class="text-slate-400">${s.time}</span>
+              </div>
+            </div>`).join("");
+      }
+      if (chatEl) {
+        chatEl.innerHTML = chatHistoryLog.length === 0
+          ? `<p class="text-slate-400">No chat messages recorded yet.</p>`
+          : chatHistoryLog.map((m) => `<p><span class="text-emerald-400 font-semibold">${m.sender}</span> <span class="text-slate-500">[${m.time}]</span>: ${m.text}</p>`).join("");
+      }
+    }
+
+    function closeHistoryModal() {
+      document.getElementById("historyModal").classList.add("hidden");
+    }
+
+    function exportChatLogTXT() {
+      const lines = chatHistoryLog.map((m) => `[${m.time}] ${m.sender}: ${m.text}`);
+      const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8;" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `${currentRoomCode || "classroom"}-chat.txt`;
+      link.click();
+    }
+
+    function openExamModal() {
+      document.getElementById("examModal").classList.remove("hidden");
+      const hostTabs = document.getElementById("examHostTabs");
+      const exportBtn = document.getElementById("exportExamCsvBtn");
+      const studentPanel = document.getElementById("examStudentInfoPanel");
+
+      if (isHost) {
+        hostTabs.classList.remove("hidden");
+        exportBtn.classList.remove("hidden");
+        studentPanel.classList.add("hidden");
+        switchExamTab("builder");
+        renderExamBuilderList();
+        renderMalpracticeLogs();
+        renderExamResults();
+      } else {
+        hostTabs.classList.add("hidden");
+        exportBtn.classList.add("hidden");
+        document.getElementById("examBuilderPanel").classList.add("hidden");
+        document.getElementById("examMonitorPanel").classList.add("hidden");
+        document.getElementById("examResultsPanel").classList.add("hidden");
+        studentPanel.classList.remove("hidden");
+        const msg = document.getElementById("examStudentStatusMsg");
+        const resumeBtn = document.getElementById("resumeExamBtn");
+        if (activeExam && studentExamInProgress) {
+          msg.textContent = `Active exam: ${activeExam.title} (${activeExam.durationMin} mins)`;
+          resumeBtn.classList.remove("hidden");
+        } else {
+          msg.textContent = "No exam is currently active in this classroom.";
+          resumeBtn.classList.add("hidden");
+        }
+      }
+    }
+
+    function closeExamModal() {
+      document.getElementById("examModal").classList.add("hidden");
+    }
+
+    function switchExamTab(tab) {
+      const panels = {
+        builder: document.getElementById("examBuilderPanel"),
+        monitor: document.getElementById("examMonitorPanel"),
+        results: document.getElementById("examResultsPanel")
+      };
+      const btns = {
+        builder: document.getElementById("examTabBuilderBtn"),
+        monitor: document.getElementById("examTabMonitorBtn"),
+        results: document.getElementById("examTabResultsBtn")
+      };
+      Object.keys(panels).forEach((k) => {
+        panels[k].classList.toggle("hidden", k !== tab);
+        btns[k].className = k === tab
+          ? "rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold"
+          : "rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-xs font-semibold";
+      });
+    }
+
+    function addExamQuestion() {
+      if (!isHost) return;
+      const q = document.getElementById("examQText").value.trim();
+      const opts = [
+        document.getElementById("examOptA").value.trim(),
+        document.getElementById("examOptB").value.trim(),
+        document.getElementById("examOptC").value.trim(),
+        document.getElementById("examOptD").value.trim()
+      ];
+      const correctIndex = Number(document.getElementById("examCorrectOpt").value) || 0;
+      if (!q || opts.some((o) => !o)) {
+        showToast("Enter the question and all 4 options.", "rose");
+        return;
+      }
+      examDraftQuestions.push({ id: "q-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5), question: q, options: opts, correctIndex });
+      document.getElementById("examQText").value = "";
+      document.getElementById("examOptA").value = "";
+      document.getElementById("examOptB").value = "";
+      document.getElementById("examOptC").value = "";
+      document.getElementById("examOptD").value = "";
+      renderExamBuilderList();
+    }
+
+    function importQuestionsFromLessonPack() {
+      if (!isHost || !generatedPack || !Array.isArray(generatedPack.objectiveQuestions)) {
+        showToast("Generate or load an AI Lesson Pack first.", "amber");
+        return;
+      }
+      let added = 0;
+      generatedPack.objectiveQuestions.forEach((oq) => {
+        const opts = Array.isArray(oq.options) ? oq.options.slice(0, 4) : [];
+        if (oq.question && opts.length >= 2) {
+          const ansLetter = String(oq.answer || "A").trim().toUpperCase()[0];
+          const idx = Math.max(0, Math.min(opts.length - 1, ["A", "B", "C", "D"].indexOf(ansLetter)));
+          examDraftQuestions.push({ id: "q-" + Date.now() + "-" + added, question: oq.question, options: opts, correctIndex: idx });
+          added++;
+        }
+      });
+      renderExamBuilderList();
+      showToast(`Imported ${added} objective questions from AI Lesson Pack.`, "emerald");
+    }
+
+    function removeExamDraftQuestion(qId) {
+      examDraftQuestions = examDraftQuestions.filter((x) => x.id !== qId);
+      renderExamBuilderList();
+    }
+
+    function renderExamBuilderList() {
+      const list = document.getElementById("examBuilderList");
+      const countEl = document.getElementById("examQCount");
+      if (countEl) countEl.textContent = String(examDraftQuestions.length);
+      if (!list) return;
+      if (examDraftQuestions.length === 0) {
+        list.innerHTML = `<p class="text-xs text-slate-400">No questions added yet.</p>`;
+        return;
+      }
+      list.innerHTML = examDraftQuestions.map((q, i) => `
+        <div class="flex items-start justify-between gap-2 rounded-xl bg-slate-800/80 border border-slate-700 p-3 text-xs">
+          <div>
+            <p class="font-semibold text-white">${i + 1}. ${q.question}</p>
+            <p class="text-slate-400 mt-0.5">Correct: <span class="text-emerald-300 font-semibold">${q.options[q.correctIndex] || "A"}</span></p>
+          </div>
+          <button type="button" onclick="removeExamDraftQuestion('${q.id}')" class="rounded bg-rose-600/80 hover:bg-rose-600 px-2 py-0.5 text-[10px] text-white shrink-0">Remove</button>
+        </div>`).join("");
+    }
+
+    function launchExamToRoom() {
+      if (!isHost) return;
+      const title = document.getElementById("examTitleInput").value.trim() || `${currentSubject} Test`;
+      const durationMin = Math.max(1, Number(document.getElementById("examDurationInput").value) || 15);
+      const strikeLimit = Math.max(1, Number(document.getElementById("examStrikeLimitInput").value) || 3);
+      const requireFullscreen = document.getElementById("examRequireFullscreen").checked;
+      const shuffle = document.getElementById("examShuffleToggle").checked;
+
+      if (examDraftQuestions.length === 0) {
+        showToast("Add at least 1 question before launching.", "rose");
+        return;
+      }
+
+      activeExam = {
+        id: "exam-" + Date.now(),
+        title,
+        durationMin,
+        strikeLimit,
+        requireFullscreen,
+        shuffle,
+        questions: examDraftQuestions
+      };
+      document.getElementById("endExamBtn")?.classList.remove("hidden");
+      channel?.send({ type: "broadcast", event: "examLaunch", payload: activeExam });
+      showToast(`Launched "${title}" live to the classroom!`, "emerald");
+      switchExamTab("monitor");
+    }
+
+    function endExamForRoom() {
+      if (!isHost) return;
+      channel?.send({ type: "broadcast", event: "examEnd", payload: {} });
+      activeExam = null;
+      document.getElementById("endExamBtn")?.classList.add("hidden");
+      showToast("Exam ended for all students.", "amber");
+    }
+
+    function shuffleArray(arr) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function prepareStudentExam(exam) {
+      studentExamAnswers = {};
+      studentStrikes = 0;
+      studentExamInProgress = true;
+      examBaselineWidth = window.innerWidth;
+
+      let qs = exam.questions.map((q) => {
+        const indexedOpts = q.options.map((text, idx) => ({ text, isCorrect: idx === q.correctIndex }));
+        const finalOpts = exam.shuffle ? shuffleArray(indexedOpts) : indexedOpts;
+        return { id: q.id, question: q.question, options: finalOpts };
+      });
+      studentExamQuestions = exam.shuffle ? shuffleArray(qs) : qs;
+      openActiveExamTakeOverlay();
+    }
+
+    function openActiveExamTakeOverlay() {
+      if (!activeExam || !studentExamInProgress) return;
+      closeExamModal();
+      const overlay = document.getElementById("activeExamOverlay");
+      overlay.classList.remove("hidden");
+      document.getElementById("takeExamTitle").textContent = activeExam.title;
+      document.getElementById("takeExamStrikesBadge").textContent = `Strikes: ${studentStrikes} / ${activeExam.strikeLimit}`;
+
+      if (activeExam.requireFullscreen && overlay.requestFullscreen) {
+        overlay.requestFullscreen().catch(() => {});
+      }
+
+      const body = document.getElementById("takeExamBody");
+      body.innerHTML = studentExamQuestions.map((q, qi) => `
+        <div class="rounded-xl bg-slate-900 border border-slate-800 p-4 space-y-2.5">
+          <p class="font-semibold text-sm text-white">${qi + 1}. ${q.question}</p>
+          <div class="space-y-1.5">
+            ${q.options.map((opt, oi) => `
+              <label class="flex items-center gap-2.5 rounded-lg bg-slate-800/70 hover:bg-slate-800 border border-slate-700/70 px-3 py-2 text-xs text-slate-200 cursor-pointer">
+                <input type="radio" name="exam-q-${q.id}" value="${oi}" onchange="studentExamAnswers['${q.id}'] = ${oi}" class="accent-emerald-500" />
+                <span>${opt.text}</span>
+              </label>`).join("")}
+          </div>
+        </div>`).join("");
+
+      startExamTimer(activeExam.durationMin * 60);
+      attachMalpracticeMonitors();
+    }
+
+    function startExamTimer(seconds) {
+      clearInterval(examTimerInterval);
+      examRemainingSec = seconds;
+      const badge = document.getElementById("takeExamTimerBadge");
+      const tick = () => {
+        const m = String(Math.floor(examRemainingSec / 60)).padStart(2, "0");
+        const s = String(examRemainingSec % 60).padStart(2, "0");
+        if (badge) badge.textContent = `${m}:${s}`;
+        if (examRemainingSec <= 0) {
+          clearInterval(examTimerInterval);
+          submitStudentExam("Auto-Submitted (Time Up)");
+          return;
+        }
+        examRemainingSec -= 1;
+      };
+      tick();
+      examTimerInterval = setInterval(tick, 1000);
+    }
+
+    function recordMalpracticeViolation(type) {
+      if (!studentExamInProgress || isHost || !activeExam) return;
+      studentStrikes += 1;
+      const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      const badge = document.getElementById("takeExamStrikesBadge");
+      if (badge) badge.textContent = `Strikes: ${studentStrikes} / ${activeExam.strikeLimit}`;
+
+      channel?.send({
+        type: "broadcast",
+        event: "malpracticeAlert",
+        payload: { id: "mp-" + Date.now(), student: myName, type, time: timeStr, strikes: studentStrikes }
+      });
+
+      showToast(`Warning (${studentStrikes}/${activeExam.strikeLimit}): ${type}`, "rose");
+
+      if (studentStrikes >= activeExam.strikeLimit) {
+        submitStudentExam("Force-Submitted (Max Strikes)");
+      }
+    }
+
+    function onExamVisibilityChange() {
+      if (document.hidden && studentExamInProgress) recordMalpracticeViolation("Switched tab or minimized window");
+    }
+    function onExamWindowBlur() {
+      if (studentExamInProgress) recordMalpracticeViolation("Window lost focus");
+    }
+    function onExamFullscreenChange() {
+      if (!document.fullscreenElement && studentExamInProgress && activeExam?.requireFullscreen) {
+        recordMalpracticeViolation("Exited fullscreen mode");
+      }
+    }
+    function onExamResizeCheck() {
+      if (studentExamInProgress && Math.abs(window.innerWidth - examBaselineWidth) > 220) {
+        examBaselineWidth = window.innerWidth;
+        recordMalpracticeViolation("Split-screen / window resize detected");
+      }
+    }
+    function onExamBlockCopyPaste(e) {
+      if (studentExamInProgress) {
+        e.preventDefault();
+        recordMalpracticeViolation("Copy / Paste / Right-click attempt");
+      }
+    }
+
+    function attachMalpracticeMonitors() {
+      document.addEventListener("visibilitychange", onExamVisibilityChange);
+      window.addEventListener("blur", onExamWindowBlur);
+      document.addEventListener("fullscreenchange", onExamFullscreenChange);
+      window.addEventListener("resize", onExamResizeCheck);
+      document.addEventListener("copy", onExamBlockCopyPaste);
+      document.addEventListener("cut", onExamBlockCopyPaste);
+      document.addEventListener("paste", onExamBlockCopyPaste);
+      document.addEventListener("contextmenu", onExamBlockCopyPaste);
+    }
+
+    function detachMalpracticeMonitors() {
+      document.removeEventListener("visibilitychange", onExamVisibilityChange);
+      window.removeEventListener("blur", onExamWindowBlur);
+      document.removeEventListener("fullscreenchange", onExamFullscreenChange);
+      window.removeEventListener("resize", onExamResizeCheck);
+      document.removeEventListener("copy", onExamBlockCopyPaste);
+      document.removeEventListener("cut", onExamBlockCopyPaste);
+      document.removeEventListener("paste", onExamBlockCopyPaste);
+      document.removeEventListener("contextmenu", onExamBlockCopyPaste);
+    }
+
+    function submitStudentExam(statusLabel) {
+      if (!studentExamInProgress) return;
+      studentExamInProgress = false;
+      clearInterval(examTimerInterval);
+      detachMalpracticeMonitors();
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+
+      let score = 0;
+      const total = studentExamQuestions.length;
+      studentExamQuestions.forEach((q) => {
+        const chosen = studentExamAnswers[q.id];
+        if (typeof chosen === "number" && q.options[chosen]?.isCorrect) score += 1;
+      });
+
+      const result = {
+        id: "res-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5),
+        student: myName,
+        score,
+        total,
+        strikes: studentStrikes,
+        status: statusLabel || "Submitted",
+        submittedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      };
+
+      channel?.send({ type: "broadcast", event: "examSubmission", payload: result });
+      document.getElementById("activeExamOverlay").classList.add("hidden");
+      showToast(`Exam ${statusLabel}. Score: ${score}/${total}`, "emerald");
+    }
+
+    function renderMalpracticeLogs() {
+      const list = document.getElementById("malpracticeLogList");
+      const badge = document.getElementById("malpracticeAlertBadge");
+      if (badge) badge.textContent = String(malpracticeLogs.length);
+      if (!list) return;
+      if (malpracticeLogs.length === 0) {
+        list.innerHTML = `<p class="text-slate-400">No malpractice alerts recorded yet.</p>`;
+        return;
+      }
+      list.innerHTML = malpracticeLogs.map((l) => `
+        <div class="flex items-center justify-between gap-2 rounded-xl bg-rose-950/40 border border-rose-500/40 px-3.5 py-2">
+          <div>
+            <span class="font-semibold text-white">${l.student}</span>
+            <span class="text-rose-300 ml-1">— ${l.type}</span>
+          </div>
+          <span class="text-[11px] text-amber-300 shrink-0">Strike ${l.strikes} • ${l.time}</span>
+        </div>`).join("");
+    }
+
+    function renderExamResults() {
+      const tbody = document.getElementById("examResultsTableBody");
+      if (!tbody) return;
+      if (examResults.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-slate-400">No submissions yet.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = examResults.map((r) => `
+        <tr>
+          <td class="py-2 pr-3 font-medium text-white">${r.student}</td>
+          <td class="py-2 pr-3 font-mono text-emerald-300">${r.score} / ${r.total}</td>
+          <td class="py-2 pr-3 font-mono ${r.strikes > 0 ? 'text-rose-300' : 'text-slate-400'}">${r.strikes}</td>
+          <td class="py-2 pr-3">${r.status}</td>
+          <td class="py-2 pr-3 font-mono text-slate-400">${r.submittedAt}</td>
+          <td class="py-2">
+            ${userRole === "admin" ? `<button type="button" onclick="deleteExamResult('${r.id}')" class="rounded bg-rose-600/80 hover:bg-rose-600 px-2 py-0.5 text-[10px] text-white">Delete</button>` : "—"}
+          </td>
+        </tr>`).join("");
+    }
+
+    function deleteExamResult(id) {
+      if (userRole !== "admin") return;
+      examResults = examResults.filter((x) => x.id !== id);
+      renderExamResults();
+      showToast("Exam result deleted.", "rose");
+    }
+
+    function exportExamResultsCSV() {
+      const header = ["Student", "Score", "Total", "Strikes", "Status", "Submitted"];
+      const lines = [header.join(",")].concat(
+        examResults.map((r) => [r.student, r.score, r.total, r.strikes, r.status, r.submittedAt].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+      );
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `${currentRoomCode || "classroom"}-exam-results.csv`;
+      link.click();
+      showToast("Exam results exported as CSV.", "emerald");
+    }
+  </script>
+</body>
+</html>
